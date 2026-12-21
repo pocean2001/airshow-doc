@@ -95,7 +95,7 @@ hr{border:0;border-top:1px solid var(--line);margin:32px 0}
   </aside>
   <main><h1 id="_1">集群表演无人机系统 · 数据基站外部接入指南</h1>
 <blockquote>
-<p>版本：3.0 ｜ 更新日期：2026-12-11 ｜ 适用服务：airshow-db 查询服务</p>
+<p>版本：3.3.3 ｜ 更新日期：2026-12-21 ｜ 适用服务：airshow-db 查询服务</p>
 </blockquote>
 <hr />
 <h2 id="1">1 服务说明</h2>
@@ -273,7 +273,7 @@ hr{border:0;border-top:1px solid var(--line);margin:32px 0}
   &quot;msg&quot;: &quot;ok&quot;,
   &quot;trace_id&quot;: &quot;0136eed4&quot;,
   &quot;data&quot;: {
-    &quot;dbd_ver&quot;: &quot;3.2.0&quot;,
+    &quot;dbd_ver&quot;: &quot;3.3.3&quot;,
     &quot;api_ver&quot;: &quot;v1&quot;,
     &quot;service&quot;: &quot;airshow-db&quot;,
     &quot;features&quot;: { &quot;sqlite&quot;: true, &quot;mqtt&quot;: true, &quot;query&quot;: true }
@@ -536,7 +536,7 @@ hr{border:0;border-top:1px solid var(--line);margin:32px 0}
 <hr />
 <h2 id="6">6 推荐接入流程</h2>
 <ol>
-<li><strong>探活</strong>：<code>GET /api/v1/version</code>，确认 <code>dbd_ver=3.2.0</code>。</li>
+<li><strong>探活</strong>：<code>GET /api/v1/version</code>，确认 <code>dbd_ver=3.3.3</code>。</li>
 <li><strong>连通性自检</strong>：运行随附的 <code>db_api_selftest.py</code>，确认网络与鉴权配置正确。</li>
 <li><strong>数据摸底</strong>：<code>GET /api/v1/stats</code> 查看时间跨度、行数与 <code>dropped</code> 计数。</li>
 <li><strong>拉取遥测</strong>：按 <code>show_id</code> / <code>env</code> / <code>slot</code> 与 <code>from_ms</code> / <code>to_ms</code> 组合条件分批拉取 <code>/telemetry</code>。</li>

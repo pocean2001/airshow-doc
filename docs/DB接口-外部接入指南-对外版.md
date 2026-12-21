@@ -1,6 +1,6 @@
 # 集群表演无人机系统 · 数据基站外部接入指南
 
-> 版本：3.0 ｜ 更新日期：2026-12-11 ｜ 适用服务：airshow-db 查询服务
+> 版本：3.3.3 ｜ 更新日期：2026-12-21 ｜ 适用服务：airshow-db 查询服务
 
 ---
 
@@ -93,7 +93,7 @@ curl --noproxy '*' http://127.0.0.1:8152/api/v1/version
   "msg": "ok",
   "trace_id": "0136eed4",
   "data": {
-    "dbd_ver": "3.2.0",
+    "dbd_ver": "3.3.3",
     "api_ver": "v1",
     "service": "airshow-db",
     "features": { "sqlite": true, "mqtt": true, "query": true }
@@ -228,7 +228,7 @@ curl --noproxy '*' -H "Authorization: Bearer <token>" \
 
 ## 6 推荐接入流程
 
-1. **探活**：`GET /api/v1/version`，确认 `dbd_ver=3.2.0`。
+1. **探活**：`GET /api/v1/version`，确认 `dbd_ver=3.3.3`。
 2. **连通性自检**：运行随附的 `db_api_selftest.py`，确认网络与鉴权配置正确。
 3. **数据摸底**：`GET /api/v1/stats` 查看时间跨度、行数与 `dropped` 计数。
 4. **拉取遥测**：按 `show_id` / `env` / `slot` 与 `from_ms` / `to_ms` 组合条件分批拉取 `/telemetry`。

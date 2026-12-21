@@ -30,9 +30,9 @@ ul, ol { padding-left:24px; }
 <div class="wrap">
 <h1>远程操控 HTTP API · 外部对接文档</h1>
 <blockquote>
-<p>版本：v3.3 对外接口契约 预发布稿（2026-12-19）
+<p>版本：v3.3.3 对外接口契约（2026-12-21）
 适用：远程控制台 / 演出指挥系统 对接集群无人机地面站远程操控能力
-说明：本文档为对外对接契约，接口以随 v3.3 正式版交付的《接口变更说明》为准；标注 <code>（规划）</code> 的字段在联调期可能微调</p>
+说明：本文档为对外对接契约，接口以随 v3.3.3 正式版交付的《接口变更说明》为准；标注 <code>（规划）</code> 的字段在联调期可能微调</p>
 </blockquote>
 <hr />
 <h2>1. 接入概述</h2>
@@ -635,9 +635,9 @@ ul, ol { padding-left:24px; }
 }
 </code></pre>
 <hr />
-<h2>6. 回调（Webhook）—— <strong>已确认实现（v3.3.2）</strong></h2>
+<h2>6. 回调（Webhook）—— <strong>已确认实现</strong></h2>
 <blockquote>
-<p>✅ <strong>状态（2026-12-19 复审决议）</strong>：回调机制按本节契约<strong>正式实现</strong>（v3.3.2 起）。注册/列表/注销（admin）、事件推送（<code>X-Show-Signature</code> = <code>sha256=</code> + HMAC-SHA256(secret, body)）、超时 3s、失败按 <strong>1s / 5s / 30s</strong> 重试 3 次。投递记录（每次尝试回码与终态）可经 <code>GET /api/v1/control/callback/deliveries</code> 查询，测试台“远程控制”分栏实时展示。轮询端点并行保留。仅支持 <code>http://</code> 目标（内网/本机推送；<code>https</code> 出站为后续版本计划）。</p>
+<p>✅ <strong>状态（2026-12-19 复审决议）</strong>：回调机制按本节契约<strong>正式实现</strong>（当前基线 v3.3.3）。注册/列表/注销（admin）、事件推送（<code>X-Show-Signature</code> = <code>sha256=</code> + HMAC-SHA256(secret, body)）、超时 3s、失败按 <strong>1s / 5s / 30s</strong> 重试 3 次。投递记录（每次尝试回码与终态）可经 <code>GET /api/v1/control/callback/deliveries</code> 查询，测试台“远程控制”分栏实时展示。轮询端点并行保留。仅支持 <code>http://</code> 目标（内网/本机推送；<code>https</code> 出站为后续版本计划）。</p>
 </blockquote>
 <p>对异步任务与飞行事件，外部系统可注册回调地址，由地面站主动推送，替代轮询。</p>
 <h3>6.1 注册回调</h3>

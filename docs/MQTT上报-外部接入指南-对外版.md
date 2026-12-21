@@ -1,7 +1,7 @@
 # 集群表演无人机 航测数据 MQTT 上报 · 外部接入指南
 
-> 适用版本：airshow 3.2 及以上　|　面向：外部数据平台 / 大屏 / 监控系统的开发与运维
-> 更新日期：2026-12-17
+> 适用版本：airshow 3.3.3 及以上　|　面向：外部数据平台 / 大屏 / 监控系统的开发与运维
+> 更新日期：2026-12-21
 
 ---
 
@@ -104,7 +104,7 @@ airshow-qemu-rs.exe --n 6 \
   "scene_id": null,
   "slot": 3,
   "drone_id": 1003,
-  "fw": "airshow-3.2.0",
+  "fw": "airshow-3.3.3",
   "script": {
     "rev": null, "crc32": null,
     "progress_pct": 42, "reached": [0, 1, 2], "phase": "SHOW"
@@ -200,7 +200,7 @@ airshow-qemu-rs.exe --n 6 \
 {
   "ts": 1765412989600,
   "online": true,
-  "ver": "3.2.0",
+  "ver": "3.3.3",
   "mqtt_broker": "ok",
   "published": 1717, "failed": 0, "dropped": 12, "connects": 1
 }
@@ -268,7 +268,7 @@ python tools/mqtt_listen.py --full
 输出示例：
 
 ```
-[10:32:01] cluster/20260914/sim/0/health  ver=3.2.0 online=True broker=ok pub=17 fail=0 drop=0 conn=1
+[10:32:01] cluster/20260914/sim/0/health  ver=3.3.3 online=True broker=ok pub=17 fail=0 drop=0 conn=1
 [10:32:01] cluster/20260914/sim/0/fleet  total=2 online=2 armed=2 showing=0 min_sep=None alerts={'L1': 0, ...}
 [10:32:02] cluster/20260914/sim/3/telemetry  fsm=IDLE mode=MANUAL z=0.00m prog=None bat=None
 ```

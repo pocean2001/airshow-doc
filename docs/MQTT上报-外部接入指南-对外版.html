@@ -30,8 +30,8 @@ ul, ol { padding-left:24px; }
 <div class="wrap">
 <h1>集群表演无人机 航测数据 MQTT 上报 · 外部接入指南</h1>
 <blockquote>
-<p>适用版本：airshow 3.2 及以上　|　面向：外部数据平台 / 大屏 / 监控系统的开发与运维
-更新日期：2026-12-17</p>
+<p>适用版本：airshow 3.3.3 及以上　|　面向：外部数据平台 / 大屏 / 监控系统的开发与运维
+更新日期：2026-12-21</p>
 </blockquote>
 <hr />
 <h2>1. 概述</h2>
@@ -230,7 +230,7 @@ ul, ol { padding-left:24px; }
   &quot;scene_id&quot;: null,
   &quot;slot&quot;: 3,
   &quot;drone_id&quot;: 1003,
-  &quot;fw&quot;: &quot;airshow-3.2.0&quot;,
+  &quot;fw&quot;: &quot;airshow-3.3.3&quot;,
   &quot;script&quot;: {
     &quot;rev&quot;: null, &quot;crc32&quot;: null,
     &quot;progress_pct&quot;: 42, &quot;reached&quot;: [0, 1, 2], &quot;phase&quot;: &quot;SHOW&quot;
@@ -439,7 +439,7 @@ ul, ol { padding-left:24px; }
 <pre><code class="language-json">{
   &quot;ts&quot;: 1765412989600,
   &quot;online&quot;: true,
-  &quot;ver&quot;: &quot;3.2.0&quot;,
+  &quot;ver&quot;: &quot;3.3.3&quot;,
   &quot;mqtt_broker&quot;: &quot;ok&quot;,
   &quot;published&quot;: 1717, &quot;failed&quot;: 0, &quot;dropped&quot;: 12, &quot;connects&quot;: 1
 }
@@ -518,7 +518,7 @@ python tools/mqtt_listen.py --host 81.69.248.210 --port 1883 \
 python tools/mqtt_listen.py --full
 </code></pre>
 <p>输出示例：</p>
-<pre><code>[10:32:01] cluster/20260914/sim/0/health  ver=3.2.0 online=True broker=ok pub=17 fail=0 drop=0 conn=1
+<pre><code>[10:32:01] cluster/20260914/sim/0/health  ver=3.3.3 online=True broker=ok pub=17 fail=0 drop=0 conn=1
 [10:32:01] cluster/20260914/sim/0/fleet  total=2 online=2 armed=2 showing=0 min_sep=None alerts={'L1': 0, ...}
 [10:32:02] cluster/20260914/sim/3/telemetry  fsm=IDLE mode=MANUAL z=0.00m prog=None bat=None
 </code></pre>

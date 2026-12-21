@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>远程操控 API 测试台 · airshow 3.3.2</title>
+<title>远程操控 API 测试台 · airshow 3.3.3</title>
 <style>
 :root { --ink:#1a1f2e; --muted:#5b6472; --line:#e3e6ec; --accent:#0f5aa8; --ok:#1a7f37; --err:#b23b1e; --bg:#f7f8fa; --panel-h:#f0f3f7; }
 * { box-sizing:border-box; }
@@ -102,7 +102,7 @@ pre#resp { background:#0f1720; color:#dbe4ee; padding:12px 14px; border-radius:8
 </head>
 <body>
 <div class="top">
-  <h1>远程操控 API 测试台</h1> <span class="note">airshow 3.3.2 · 控制面 8153</span>
+  <h1>远程操控 API 测试台</h1> <span class="note">airshow 3.3.3 · 控制面 8153</span>
   <div class="sub">端点契约见《v3.3-远程操控API-对外对接》；全部请求落审计日志（GET 状态类除外）。左侧=配置，右侧=状态/日志/速度；点击各栏标题可折叠。</div>
 </div>
 
@@ -241,7 +241,7 @@ const EP = [
     ["POST","/api/v1/control/raw_cmd","白名单透传（admin）","admin",'{\n  "slot": 1,\n  "msg_id": 176,\n  "params": {"p1": 4}\n}'],
     ["POST","/api/v1/control/run_mode","人工/自动（admin）","admin",'{\n  "run_mode": "manual"\n}'],
   ]],
-  ["Webhook 回调（§6 · v3.3.2 已实现）", [
+  ["Webhook 回调（§6 · 已实现）", [
     ["POST","/api/v1/control/callback","注册回调（admin）","admin",'{\n  "url": "http://192.168.8.50:9000/show/callback",\n  "events": ["file.upload_done", "preflight.result", "fault.raised",\n             "show.started", "postflight.result"],\n  "secret": "hmac-shared-secret-2026"\n}'],
     ["GET","/api/v1/control/callback","已注册回调列表（admin）","admin","-"],
     ["DELETE","/api/v1/control/callback/cb-01","注销回调（admin）","admin","-"],
