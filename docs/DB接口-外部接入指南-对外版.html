@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据基站外部接入指南 · 3.0</title>
+<style>
+:root{
+  --bg:#ffffff; --panel:#f7f8fa; --ink:#1f2329; --muted:#646a73;
+  --line:#e5e6eb; --accent:#2b5aed; --code-bg:#f5f6f7; --ok:#0a8f4d;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.75}
+.layout{display:flex;max-width:1400px;margin:0 auto}
+.sidebar{width:280px;flex:0 0 280px;position:sticky;top:0;height:100vh;overflow:auto;
+  padding:32px 20px 32px 28px;background:var(--panel);border-right:1px solid var(--line)}
+.sidebar .brand{font-weight:700;font-size:15px;margin-bottom:4px;color:var(--ink)}
+.sidebar .sub{font-size:12px;color:var(--muted);margin-bottom:20px}
+.sidebar ul{list-style:none;padding-left:0;margin:0}
+.sidebar ul ul{padding-left:14px}
+.sidebar li{margin:3px 0}
+.sidebar a{color:var(--muted);text-decoration:none;font-size:13.5px;display:block;
+  padding:3px 8px;border-radius:5px}
+.sidebar a:hover{background:#eef1f6;color:var(--accent)}
+.sidebar > ul > li > a{font-weight:600;color:var(--ink)}
+main{flex:1;min-width:0;padding:40px 56px 80px;max-width:960px}
+h1{font-size:28px;line-height:1.35;margin:0 0 20px;padding-bottom:16px;border-bottom:2px solid var(--line)}
+h2{font-size:21px;margin:38px 0 14px;padding-top:8px}
+h3{font-size:17px;margin:26px 0 10px;color:#2b3138}
+p{margin:10px 0}
+blockquote{margin:16px 0;padding:10px 16px;background:#f0f5ff;border-left:3px solid var(--accent);
+  color:#33415c;border-radius:0 6px 6px 0}
+blockquote p{margin:4px 0}
+code{background:var(--code-bg);padding:2px 6px;border-radius:4px;font-size:13px;
+  font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;color:#b30059}
+pre{background:#1f2329;color:#e8e8e8;padding:16px 18px;border-radius:8px;overflow:auto;
+  margin:14px 0;font-size:13px;line-height:1.6}
+pre code{background:transparent;color:inherit;padding:0;font-size:13px}
+table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+th{background:var(--panel);font-weight:600}
+tr:nth-child(even) td{background:#fbfbfc}
+ul,ol{padding-left:24px;margin:10px 0}
+li{margin:5px 0}
+hr{border:0;border-top:1px solid var(--line);margin:32px 0}
+.toc{display:none}
+@media (max-width:900px){
+  .layout{display:block}
+  .sidebar{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:20px}
+  main{padding:24px 20px 60px}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">数据基站外部接入指南</div>
+    <div class="sub">airshow-db 查询服务 · v3.0 · 2026-12-11</div>
+    <div class="toc">
+<ul>
+<li><a href="#_1">集群表演无人机系统 · 数据基站外部接入指南</a><ul>
+<li><a href="#1">1 服务说明</a></li>
+<li><a href="#2">2 连接与鉴权</a><ul>
+<li><a href="#21">2.1 访问令牌</a></li>
+</ul>
+</li>
+<li><a href="#3">3 统一响应格式</a><ul>
+<li><a href="#31">3.1 错误码</a></li>
+</ul>
+</li>
+<li><a href="#4">4 接口清单</a><ul>
+<li><a href="#41-get-apiv1version">4.1 GET /api/v1/version — 探活（免鉴权）</a></li>
+<li><a href="#42-get-apiv1health">4.2 GET /api/v1/health — 健康检查</a></li>
+<li><a href="#43-get-apiv1stats">4.3 GET /api/v1/stats — 库统计</a></li>
+<li><a href="#44-get-apiv1telemetry">4.4 GET /api/v1/telemetry — 航测遥测采样</a></li>
+<li><a href="#45-get-apiv1events">4.5 GET /api/v1/events — 事件流</a></li>
+</ul>
+</li>
+<li><a href="#5">5 数据字段与单位口径</a></li>
+<li><a href="#6">6 推荐接入流程</a><ul>
+<li><a href="#61-python">6.1 Python 接入示例（零依赖）</a></li>
+</ul>
+</li>
+<li><a href="#7">7 安全说明</a></li>
+<li><a href="#8">8 接入注意事项</a></li>
+<li><a href="#9">9 附：接口自检脚本</a></li>
+</ul>
+</li>
+</ul>
+</div>
+
+  </aside>
+  <main><h1 id="_1">集群表演无人机系统 · 数据基站外部接入指南</h1>
+<blockquote>
+<p>版本：3.0 ｜ 更新日期：2026-12-11 ｜ 适用服务：airshow-db 查询服务</p>
+</blockquote>
+<hr />
+<h2 id="1">1 服务说明</h2>
+<p>数据基站对外提供<strong>只读</strong>的航测数据查询服务。对接方（上位机、回放工具、第三方看板）通过 HTTP GET 拉取遥测采样、事件流与库统计。</p>
+<p>本服务<strong>不提供</strong>任何飞行控制、剧本下发或机载指令能力 —— 查询面与控制面完全分离。</p>
+<pre><code>客户端 ──HTTP GET + Bearer Token──▶ 查询服务 :8152 ──只读──▶ 航测数据库
+                                      │
+                                      └─ GET /api/v1/version（唯一免鉴权，用于探活）
+</code></pre>
+<hr />
+<h2 id="2">2 连接与鉴权</h2>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>服务地址</td>
+<td><code>http://&lt;部署机IP&gt;:8152</code></td>
+</tr>
+<tr>
+<td>监听端口</td>
+<td><code>8152</code>（部署时可调整）</td>
+</tr>
+<tr>
+<td>协议</td>
+<td>HTTP/1.1，仅 GET；响应 <code>Content-Type: application/json; charset=utf-8</code></td>
+</tr>
+<tr>
+<td>鉴权方式</td>
+<td><code>Authorization: Bearer &lt;token&gt;</code>（除 <code>version</code> 外全部端点强制）</td>
+</tr>
+<tr>
+<td>探活端点</td>
+<td><code>GET /api/v1/version</code>，免鉴权，返回服务版本</td>
+</tr>
+<tr>
+<td>写操作</td>
+<td>全部拒绝（带合法 token 的 POST/PUT/DELETE 同样返回 <code>403</code>）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>服务存活判定</strong>：以 <code>/api/v1/version</code> 返回 <code>dbd_ver</code> 为准。不建议仅凭 TCP 连通性判断。</p>
+</blockquote>
+<h3 id="21">2.1 访问令牌</h3>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>角色</th>
+<th>权限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;viewer-token&gt;</code></td>
+<td>viewer</td>
+<td>只读：遥测 / 事件 / 统计 / 健康</td>
+</tr>
+<tr>
+<td><code>&lt;operator-token&gt;</code></td>
+<td>operator</td>
+<td>只读（同上）</td>
+</tr>
+<tr>
+<td><code>&lt;admin-token&gt;</code></td>
+<td>admin</td>
+<td>只读（同上）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>三档令牌当前权限一致，均为只读；角色通过 <code>/api/v1/health</code> 的 <code>whoami</code> 字段回显，便于自检。</li>
+<li><code>Bearer</code> 前缀大小写不敏感，<strong>令牌本身大小写敏感</strong>。</li>
+<li>上表为占位符，实际令牌由部署方线下分发；生产环境请替换示例令牌并配合网络访问控制。</li>
+</ul>
+<hr />
+<h2 id="3">3 统一响应格式</h2>
+<p>所有端点（含错误响应）使用同一结构：</p>
+<pre><code class="language-json">{
+  &quot;code&quot;: 0,
+  &quot;msg&quot;: &quot;ok&quot;,
+  &quot;trace_id&quot;: &quot;04626dcc&quot;,
+  &quot;data&quot;: { }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td>int</td>
+<td><code>0</code> 表示成功，非 0 见错误码表</td>
+</tr>
+<tr>
+<td><code>msg</code></td>
+<td>string</td>
+<td>结果描述</td>
+</tr>
+<tr>
+<td><code>trace_id</code></td>
+<td>string</td>
+<td>请求追踪号，报障时请提供</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>object / null</td>
+<td>成功时的业务数据；错误时恒为 <code>null</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>成功判定需两层</strong>：HTTP 状态码 <code>200</code> <strong>且</strong> 响应体 <code>code == 0</code>。只判断其一均不可靠。</p>
+</blockquote>
+<h3 id="31">3.1 错误码</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">HTTP</th>
+<th style="text-align: right;">code</th>
+<th>含义</th>
+<th>处置建议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">401</td>
+<td style="text-align: right;">1006</td>
+<td>令牌缺失或无效</td>
+<td>检查 <code>Authorization</code> 请求头</td>
+</tr>
+<tr>
+<td style="text-align: right;">403</td>
+<td style="text-align: right;">1007</td>
+<td>写方法被拒绝</td>
+<td>本服务只读，请改用 GET</td>
+</tr>
+<tr>
+<td style="text-align: right;">404</td>
+<td style="text-align: right;">1002</td>
+<td>路径不存在</td>
+<td>核对端点路径</td>
+</tr>
+<tr>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">4001</td>
+<td>后端查询失败</td>
+<td>携带 <code>trace_id</code> 联系运维</td>
+</tr>
+<tr>
+<td style="text-align: right;">200</td>
+<td style="text-align: right;">0</td>
+<td>成功</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="4">4 接口清单</h2>
+<h3 id="41-get-apiv1version">4.1 <code>GET /api/v1/version</code> — 探活（免鉴权）</h3>
+<pre><code class="language-bash">curl --noproxy '*' http://127.0.0.1:8152/api/v1/version
+</code></pre>
+<pre><code class="language-json">{
+  &quot;code&quot;: 0,
+  &quot;msg&quot;: &quot;ok&quot;,
+  &quot;trace_id&quot;: &quot;0136eed4&quot;,
+  &quot;data&quot;: {
+    &quot;dbd_ver&quot;: &quot;3.2.0&quot;,
+    &quot;api_ver&quot;: &quot;v1&quot;,
+    &quot;service&quot;: &quot;airshow-db&quot;,
+    &quot;features&quot;: { &quot;sqlite&quot;: true, &quot;mqtt&quot;: true, &quot;query&quot;: true }
+  }
+}
+</code></pre>
+<p><code>features</code> 表示服务已启用的能力：数据落库、消息上报、远程查询。</p>
+<h3 id="42-get-apiv1health">4.2 <code>GET /api/v1/health</code> — 健康检查</h3>
+<pre><code class="language-bash">curl --noproxy '*' -H &quot;Authorization: Bearer &lt;token&gt;&quot; \
+  http://127.0.0.1:8152/api/v1/health
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>whoami</code></td>
+<td>当前令牌角色（viewer / operator / admin）</td>
+</tr>
+<tr>
+<td><code>db</code></td>
+<td>数据库统计，结构同 <code>/api/v1/stats</code></td>
+</tr>
+<tr>
+<td><code>mqtt</code></td>
+<td>消息上报客户端状态（未配置上报目标时为 disabled）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="43-get-apiv1stats">4.3 <code>GET /api/v1/stats</code> — 库统计</h3>
+<pre><code class="language-bash">curl --noproxy '*' -H &quot;Authorization: Bearer &lt;token&gt;&quot; \
+  http://127.0.0.1:8152/api/v1/stats
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>telemetry_rows</code></td>
+<td>int</td>
+<td>遥测表当前行数</td>
+</tr>
+<tr>
+<td><code>event_rows</code></td>
+<td>int</td>
+<td>事件表当前行数</td>
+</tr>
+<tr>
+<td><code>first_ts_utc_ms</code></td>
+<td>int / null</td>
+<td>最早遥测的 UTC 毫秒时间戳（空库为 <code>null</code>）</td>
+</tr>
+<tr>
+<td><code>last_ts_utc_ms</code></td>
+<td>int / null</td>
+<td>最晚遥测的 UTC 毫秒时间戳（空库为 <code>null</code>）</td>
+</tr>
+<tr>
+<td><code>dropped</code></td>
+<td>int</td>
+<td>写队列满被丢弃的采样数；非 0 表示落库存在丢点</td>
+</tr>
+<tr>
+<td><code>db_path</code></td>
+<td>string</td>
+<td>服务端数据库路径（排障用）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="44-get-apiv1telemetry">4.4 <code>GET /api/v1/telemetry</code> — 航测遥测采样</h3>
+<p>公共查询参数（列表端点通用）：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th style="text-align: right;">默认</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show_id</code></td>
+<td>int</td>
+<td style="text-align: right;">不过滤</td>
+<td>场次号</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>string</td>
+<td style="text-align: right;">不过滤</td>
+<td>环境：<code>sim</code> / <code>rehearsal</code> / <code>live</code></td>
+</tr>
+<tr>
+<td><code>slot</code></td>
+<td>int</td>
+<td style="text-align: right;">不过滤</td>
+<td>机位号（= 机载 IP 末段 − 100）</td>
+</tr>
+<tr>
+<td><code>from_ms</code></td>
+<td>int</td>
+<td style="text-align: right;">不过滤</td>
+<td>起始 UTC 毫秒（含）</td>
+</tr>
+<tr>
+<td><code>to_ms</code></td>
+<td>int</td>
+<td style="text-align: right;">不过滤</td>
+<td>结束 UTC 毫秒（含）</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>int</td>
+<td style="text-align: right;">1000</td>
+<td>返回条数上限，最大 100000</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-bash">curl --noproxy '*' -H &quot;Authorization: Bearer &lt;token&gt;&quot; \
+  &quot;http://127.0.0.1:8152/api/v1/telemetry?slot=1&amp;limit=10&quot;
+</code></pre>
+<p>返回示例：</p>
+<pre><code class="language-json">{
+  &quot;code&quot;: 0,
+  &quot;msg&quot;: &quot;ok&quot;,
+  &quot;trace_id&quot;: &quot;a1b2c3d4&quot;,
+  &quot;data&quot;: {
+    &quot;items&quot;: [
+      {
+        &quot;id&quot;: 1,
+        &quot;ts&quot;: 1765420800000,
+        &quot;show_id&quot;: 20260914,
+        &quot;env&quot;: &quot;sim&quot;,
+        &quot;slot&quot;: 1,
+        &quot;drone_id&quot;: 1,
+        &quot;x_mm&quot;: 1200,
+        &quot;y_mm&quot;: -800,
+        &quot;z_mm&quot;: 12500,
+        &quot;yaw_cdeg&quot;: 9100,
+        &quot;roll_cdeg&quot;: 0,
+        &quot;pitch_cdeg&quot;: 0,
+        &quot;vx_cms&quot;: 15,
+        &quot;vy_cms&quot;: -3,
+        &quot;vz_cms&quot;: 0,
+        &quot;lat_deg&quot;: 22.5,
+        &quot;lon_deg&quot;: 113.9,
+        &quot;alt_m&quot;: 12.5,
+        &quot;fsm&quot;: &quot;MISSION&quot;,
+        &quot;armed&quot;: true,
+        &quot;mode&quot;: &quot;AUTO.MISSION&quot;,
+        &quot;sim_rate&quot;: 1.0
+      }
+    ],
+    &quot;total&quot;: 1
+  }
+}
+</code></pre>
+<blockquote>
+<p><code>total</code> 为本次返回的 <code>items</code> 条数，<strong>不是</strong>库中总行数；库中总行数请查 <code>/api/v1/stats</code>。</p>
+</blockquote>
+<h3 id="45-get-apiv1events">4.5 <code>GET /api/v1/events</code> — 事件流</h3>
+<p>参数同 <code>/api/v1/telemetry</code>（<code>limit</code> 默认 500），额外支持：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td>事件类型过滤，当前取值：<code>ARMED</code>、<code>DISARMED</code>、<code>MODE_RTL</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-bash">curl --noproxy '*' -H &quot;Authorization: Bearer &lt;token&gt;&quot; \
+  &quot;http://127.0.0.1:8152/api/v1/events?kind=ARMED&amp;limit=20&quot;
+</code></pre>
+<p><code>data.items[]</code> 字段：<code>id</code>、<code>ts</code>（UTC ms）、<code>show_id</code>、<code>env</code>、<code>slot</code>、<code>kind</code>、<code>payload</code>（JSON 对象，内容随事件类型变化）。</p>
+<hr />
+<h2 id="5">5 数据字段与单位口径</h2>
+<p><strong>单位换算是接入时最常见的错误来源</strong>，请严格按下列口径处理。</p>
+<table>
+<thead>
+<tr>
+<th>数据类别</th>
+<th>字段</th>
+<th>单位</th>
+<th>换算方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>时间戳</td>
+<td><code>ts</code></td>
+<td>UTC epoch 毫秒</td>
+<td>标准 Unix 毫秒时间戳，与 GNSS 周秒无关</td>
+</tr>
+<tr>
+<td>相对位置</td>
+<td><code>x_mm</code> / <code>y_mm</code> / <code>z_mm</code></td>
+<td>毫米</td>
+<td>米 = 毫米 ÷ 1000；<code>z</code> 相对起飞面</td>
+</tr>
+<tr>
+<td>姿态角</td>
+<td><code>yaw_cdeg</code> / <code>roll_cdeg</code> / <code>pitch_cdeg</code></td>
+<td>厘度</td>
+<td>度 = 厘度 ÷ 100</td>
+</tr>
+<tr>
+<td>速度</td>
+<td><code>vx_cms</code> / <code>vy_cms</code> / <code>vz_cms</code></td>
+<td>厘米/秒</td>
+<td>米/秒 = 厘米/秒 ÷ 100</td>
+</tr>
+<tr>
+<td>地理坐标</td>
+<td><code>lat_deg</code> / <code>lon_deg</code></td>
+<td>度（浮点数真值）</td>
+<td>直接使用</td>
+</tr>
+<tr>
+<td>海拔</td>
+<td><code>alt_m</code></td>
+<td>米（浮点数）</td>
+<td>直接使用</td>
+</tr>
+<tr>
+<td>状态</td>
+<td><code>fsm</code> / <code>mode</code> / <code>armed</code></td>
+<td>字符串 / 布尔</td>
+<td>直接使用</td>
+</tr>
+<tr>
+<td>标识</td>
+<td><code>show_id</code> / <code>slot</code> / <code>drone_id</code></td>
+<td>整数</td>
+<td>直接使用</td>
+</tr>
+<tr>
+<td>仿真倍率</td>
+<td><code>sim_rate</code></td>
+<td>浮点数</td>
+<td>直接使用</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6">6 推荐接入流程</h2>
+<ol>
+<li><strong>探活</strong>：<code>GET /api/v1/version</code>，确认 <code>dbd_ver=3.2.0</code>。</li>
+<li><strong>连通性自检</strong>：运行随附的 <code>db_api_selftest.py</code>，确认网络与鉴权配置正确。</li>
+<li><strong>数据摸底</strong>：<code>GET /api/v1/stats</code> 查看时间跨度、行数与 <code>dropped</code> 计数。</li>
+<li><strong>拉取遥测</strong>：按 <code>show_id</code> / <code>env</code> / <code>slot</code> 与 <code>from_ms</code> / <code>to_ms</code> 组合条件分批拉取 <code>/telemetry</code>。</li>
+<li><strong>对齐事件</strong>：需要起飞 / 降落 / RTL 时刻时拉取 <code>/events?kind=...</code>，用 <code>ts</code> 与遥测数据在同一 UTC 毫秒轴上对齐。</li>
+</ol>
+<h3 id="61-python">6.1 Python 接入示例（零依赖）</h3>
+<pre><code class="language-python">import json
+import urllib.request
+
+BASE = &quot;http://127.0.0.1:8152&quot;
+TOKEN = &quot;&lt;部署方分发的令牌&gt;&quot;
+
+# 若所在网络存在代理且代理无法访问该内网地址，需绕过代理：
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def get(path):
+    req = urllib.request.Request(BASE + &quot;/api/v1&quot; + path)
+    req.add_header(&quot;Authorization&quot;, &quot;Bearer &quot; + TOKEN)
+    with opener.open(req, timeout=10) as r:
+        env = json.loads(r.read().decode(&quot;utf-8&quot;))
+    if env[&quot;code&quot;] != 0:                  # 两层判定：HTTP 200 不代表业务成功
+        raise RuntimeError(env[&quot;msg&quot;])
+    return env[&quot;data&quot;]
+
+
+data = get(&quot;/telemetry?slot=1&amp;limit=10&quot;)
+for row in data[&quot;items&quot;]:
+    print(
+        row[&quot;ts&quot;],
+        row[&quot;x_mm&quot;] / 1000.0,
+        row[&quot;y_mm&quot;] / 1000.0,
+        row[&quot;z_mm&quot;] / 1000.0,
+    )
+</code></pre>
+<hr />
+<h2 id="7">7 安全说明</h2>
+<ul>
+<li>查询服务仅提供历史航测数据读取；即使被未授权访问，也无法获得飞行控制或剧本下发能力。</li>
+<li>控制面（仅本机可访问）与查询面（可跨网段访问）相互分离，对空数据链路运行于独立进程。</li>
+<li>一切写方法（POST / PUT / DELETE / PATCH）均返回 <code>403 / 1007</code>。</li>
+<li>令牌为静态值，跨网段部署时请由部署方替换，并配合白名单 / 防火墙等网络访问控制。</li>
+<li>查询端口可整体关闭，仅保留本机工作台功能。</li>
+</ul>
+<hr />
+<h2 id="8">8 接入注意事项</h2>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>空库</td>
+<td><code>/stats</code> 的时间字段为 <code>null</code>，列表端点返回 <code>items: []</code>、<code>total: 0</code></td>
+</tr>
+<tr>
+<td>结果排序</td>
+<td>遥测与事件按时间<strong>升序</strong>返回；如需最新数据，请结合 <code>from_ms</code> 缩小时间窗后取末条，或使用分页方式逐批拉取</td>
+</tr>
+<tr>
+<td>并发能力</td>
+<td>查询服务按连接串行处理，适合低频拉取；高并发场景请在上游做缓存或聚合</td>
+</tr>
+<tr>
+<td>令牌角色</td>
+<td>三档令牌权限一致，均为只读，请勿依赖角色区分读写能力</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="9">9 附：接口自检脚本</h2>
+<p>随附 <code>db_api_selftest.py</code>（单文件、无第三方依赖），可用于验证部署实例的连通性、鉴权、响应格式与接口字段。</p>
+<pre><code class="language-bash">python db_api_selftest.py --base http://127.0.0.1:8152
+python db_api_selftest.py --base http://192.168.1.10:8152 --json &gt; report.json
+python db_api_selftest.py --base http://127.0.0.1:8152 --viewer-token &lt;部署方分发的令牌&gt;
+</code></pre>
+<p>退出码：<code>0</code> 全部通过 / <code>1</code> 存在失败项 / <code>2</code> 无法连接目标。完整参数见脚本 <code>--help</code>。</p></main>
+</div>
+</body>
+</html>

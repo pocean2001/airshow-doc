@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>航测数据 MQTT 上报 · 外部接入指南（airshow 3.2）</title>
+<style>
+:root { --ink:#1a1f2e; --muted:#5b6472; --line:#e3e6ec; --accent:#0f5aa8; --bg:#f7f8fa; --card:#ffffff; --code:#f1f3f6; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif; }
+.wrap { max-width:880px; margin:0 auto; padding:48px 32px 80px; background:var(--card); }
+h1 { font-size:26px; border-bottom:3px solid var(--accent); padding-bottom:12px; margin:0 0 8px; }
+h2 { font-size:20px; color:var(--accent); margin-top:40px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+h3 { font-size:16px; margin-top:24px; }
+blockquote { margin:12px 0; padding:10px 16px; border-left:4px solid var(--accent); background:#eef4fb; color:var(--muted); border-radius:0 6px 6px 0; }
+blockquote strong { color:#b23b1e; }
+table { border-collapse:collapse; width:100%; margin:14px 0; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 12px; text-align:left; vertical-align:top; }
+th { background:#eef2f7; font-weight:600; }
+tr:nth-child(even) td { background:#fafbfc; }
+code { font-family:Consolas,"JetBrains Mono",monospace; font-size:13px; background:var(--code); padding:2px 5px; border-radius:4px; }
+pre { background:#0f1720; color:#dbe4ee; padding:16px 18px; border-radius:8px; overflow-x:auto; }
+pre code { background:none; color:inherit; padding:0; font-size:13px; line-height:1.6; }
+hr { border:none; border-top:1px solid var(--line); margin:28px 0; }
+ul, ol { padding-left:24px; }
+.meta { color:var(--muted); font-size:13px; margin-bottom:28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>集群表演无人机 航测数据 MQTT 上报 · 外部接入指南</h1>
+<blockquote>
+<p>适用版本：airshow 3.2 及以上　|　面向：外部数据平台 / 大屏 / 监控系统的开发与运维
+更新日期：2026-12-17</p>
+</blockquote>
+<hr />
+<h2>1. 概述</h2>
+<p>集群表演无人机地面站通过 <strong>MQTT 3.1.1</strong> 向外部系统上报航测数据（遥测、事件、集群聚合、健康状态）。</p>
+<p>关键特性：</p>
+<ul>
+<li><strong>单向 PUBLISH</strong>：地面站只发布、不订阅。外部系统只需作为 MQTT 订阅方接入。</li>
+<li><strong>标准协议</strong>：MQTT 3.1.1，默认明文 1883 端口；可选用户名/密码认证。</li>
+<li><strong>JSON 载荷</strong>：所有 payload 均为 UTF-8 编码的 JSON 对象。</li>
+<li><strong>无假值口径</strong>：没有真实数据源的字段一律为 <code>null</code>，不会填 0 或占位值。</li>
+<li><strong>断线补发</strong>：地面站与 broker 重连后，自动补发最近一段遥测（带 <code>replay: true</code> 标记）。</li>
+</ul>
+<h2>2. 连接与启用</h2>
+<p>地面站支持<strong>配置文件加载</strong> MQTT 服务器参数：启动时自动读取 <strong>exe 同目录的 <code>mqtt.json</code></strong>（<code>--mqtt-conf PATH</code> 可显式指定其他路径）。优先级：<strong>命令行参数 &gt; 配置文件 &gt; 内置默认</strong>（三者都没有时 MQTT 保持禁用）。</p>
+<h3>2.1 配置文件 mqtt.json</h3>
+<pre><code class="language-json">{
+  &quot;enabled&quot;: true,
+  &quot;host&quot;: &quot;81.69.248.210&quot;,
+  &quot;port&quot;: 1883,
+  &quot;user&quot;: &quot;user002&quot;,
+  &quot;pass&quot;: &quot;phy12345678&quot;,
+  &quot;prefix&quot;: &quot;&quot;,
+  &quot;show_id&quot;: 20260914,
+  &quot;env&quot;: &quot;sim&quot;,
+  &quot;telemetry_hz&quot;: 1.0,
+  &quot;will&quot;: false
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td>写了 <code>host</code> 且未写此字段时自动为 <code>true</code></td>
+<td>是否启用 MQTT 上报</td>
+</tr>
+<tr>
+<td><code>host</code> / <code>port</code></td>
+<td>— / <code>1883</code></td>
+<td>broker 地址与端口</td>
+</tr>
+<tr>
+<td><code>user</code> / <code>pass</code></td>
+<td>空 = 匿名</td>
+<td>broker 认证</td>
+</tr>
+<tr>
+<td><code>prefix</code></td>
+<td>空</td>
+<td>可选 topic 前缀（共享 broker 隔离，如 <code>test/</code>）</td>
+</tr>
+<tr>
+<td><code>show_id</code> / <code>env</code></td>
+<td><code>20260914</code> / <code>sim</code></td>
+<td>编入 topic 的场次编号与环境标识</td>
+</tr>
+<tr>
+<td><code>telemetry_hz</code></td>
+<td><code>1.0</code></td>
+<td>单机 telemetry 上报频率（0.1–20，越界自动钳位）</td>
+</tr>
+<tr>
+<td><code>will</code></td>
+<td><code>false</code></td>
+<td>LWT 遗言开关。部分 broker 会在连接时对 will topic 做 ACL 检查，不通过直接断连（实测 81.69.248.210 即此行为），故默认关闭；确认 broker ACL 放行后可改 <code>true</code> 启用离线遗言通知</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>配置文件不存在 → MQTT 禁用（保持旧行为），日志提示。</li>
+<li>配置文件 JSON 解析失败 → <strong>忽略该文件并记错误日志</strong>（不静默吞配置错）。</li>
+<li>临时关闭上报：命令行加 <code>--no-mqtt</code>（优先级高于配置文件的 <code>enabled</code>）。</li>
+</ul>
+<h3>2.2 命令行参数（覆盖配置文件）</h3>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--mqtt-host HOST</code></td>
+<td>配置文件</td>
+<td>broker 地址。<strong>填了强制启用</strong></td>
+</tr>
+<tr>
+<td><code>--mqtt-port PORT</code></td>
+<td><code>1883</code></td>
+<td>broker 端口</td>
+</tr>
+<tr>
+<td><code>--mqtt-user U</code> / <code>--mqtt-pass P</code></td>
+<td>配置文件</td>
+<td>认证</td>
+</tr>
+<tr>
+<td><code>--mqtt-prefix PREFIX</code></td>
+<td>配置文件</td>
+<td>topic 前缀</td>
+</tr>
+<tr>
+<td><code>--mqtt-conf PATH</code></td>
+<td>exe 同目录 <code>mqtt.json</code></td>
+<td>配置文件路径</td>
+</tr>
+<tr>
+<td><code>--mqtt-hz HZ</code></td>
+<td><code>1.0</code></td>
+<td>单机 telemetry 上报频率，可配 0.1–20 Hz</td>
+</tr>
+<tr>
+<td><code>--no-mqtt</code></td>
+<td>—</td>
+<td>本次运行禁用 MQTT（优先于配置文件）</td>
+</tr>
+<tr>
+<td><code>--show-id ID</code> / <code>--env ENV</code></td>
+<td><code>20260914</code> / <code>sim</code></td>
+<td>编入 topic</td>
+</tr>
+</tbody>
+</table>
+<p>示例（真机演出接入外部 broker）：</p>
+<pre><code class="language-bash">airshow-qemu-rs.exe --n 6 \
+  --mqtt-host mqtt.example.com --mqtt-port 1883 \
+  --mqtt-user observer --mqtt-pass **** \
+  --show-id 20261225 --env field
+</code></pre>
+<blockquote>
+<p>⚠️ 当前版本仅支持明文 TCP（无 TLS）。若 broker 强制 TLS，请在网络层做代理/隧道终结，或在部署方案中与数据基站团队确认。</p>
+</blockquote>
+<h2>3. Topic 规范</h2>
+<pre><code>[prefix/]cluster/{show_id}/{env}/{slot}/{kind}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>kind</th>
+<th>内容</th>
+<th>QoS</th>
+<th>频率</th>
+<th>retain</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>telemetry</code></td>
+<td>单机航测遥测</td>
+<td>0</td>
+<td>默认 1 Hz（<code>--mqtt-hz</code> 可配）</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>event</code></td>
+<td>单机关键事件</td>
+<td>1</td>
+<td>事件驱动</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>fleet</code></td>
+<td>全队聚合快照</td>
+<td>1</td>
+<td>1 Hz</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>health</code></td>
+<td>地面站健康心跳</td>
+<td>1</td>
+<td>1 Hz</td>
+<td><strong>是</strong>（新订阅者立即收到最后状态）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>slot</code>：机位号（0 起）。<code>fleet</code> 与 <code>health</code> 固定挂在 <code>slot=0</code>。</li>
+<li>例：<code>cluster/20261225/field/3/telemetry</code>、<code>cluster/20261225/field/0/fleet</code>。</li>
+<li>建议订阅：<code>cluster/&lt;show_id&gt;/&lt;env&gt;/+/+</code>（一个场次全部数据）。</li>
+<li>地面站异常退出时，broker 会通过 LWT 在 <code>cluster/{show_id}/{env}/0/health</code> 发布 <code>{"online": false}</code> 遗言。</li>
+</ul>
+<h2>4. telemetry payload（单机遥测，QoS0）</h2>
+<pre><code class="language-json">{
+  &quot;ts&quot;: 1765412987123,
+  &quot;ts_src&quot;: &quot;gcs_utc_ms&quot;,
+  &quot;show_id&quot;: 20261225,
+  &quot;scene_id&quot;: null,
+  &quot;slot&quot;: 3,
+  &quot;drone_id&quot;: 1003,
+  &quot;fw&quot;: &quot;airshow-3.2.0&quot;,
+  &quot;script&quot;: {
+    &quot;rev&quot;: null, &quot;crc32&quot;: null,
+    &quot;progress_pct&quot;: 42, &quot;reached&quot;: [0, 1, 2], &quot;phase&quot;: &quot;SHOW&quot;
+  },
+  &quot;state&quot;: { &quot;fsm&quot;: &quot;SHOW&quot;, &quot;armed&quot;: true, &quot;mode&quot;: &quot;AUTO/MISSION&quot; },
+  &quot;pose&quot;: {
+    &quot;x_mm&quot;: 12000, &quot;y_mm&quot;: -3500, &quot;z_mm&quot;: 80000,
+    &quot;roll_cdeg&quot;: 15, &quot;pitch_cdeg&quot;: -8, &quot;yaw_cdeg&quot;: 9000,
+    &quot;vx_cms&quot;: 120, &quot;vy_cms&quot;: 0, &quot;vz_cms&quot;: -30,
+    &quot;airspeed_cms&quot;: 1250, &quot;groundspeed_cms&quot;: 1210, &quot;climb_cms&quot;: -30
+  },
+  &quot;gnss&quot;:   { &quot;fix&quot;: 3, &quot;sats&quot;: 14, &quot;eph_cm&quot;: 120, &quot;epv_cm&quot;: 180, &quot;age_ms&quot;: null, &quot;base_id&quot;: null },
+  &quot;power&quot;:  { &quot;bat_mv&quot;: 16200, &quot;bat_pct&quot;: 87, &quot;curr_ma&quot;: -1500 },
+  &quot;link&quot;:   { &quot;rssi_pct&quot;: 71, &quot;rssi_raw&quot;: 180, &quot;rtt_ms&quot;: null, &quot;loss_pct&quot;: null },
+  &quot;health&quot;: { &quot;cpu_pct&quot;: 25.0, &quot;selftest_ok&quot;: true, &quot;fail_mask&quot;: 0, &quot;temp_c&quot;: null }
+}
+</code></pre>
+<h3>单位与口径约定</h3>
+<table>
+<thead>
+<tr>
+<th>字段组</th>
+<th>单位</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ts</code></td>
+<td>UTC epoch 毫秒</td>
+<td><strong>地面站接收时刻</strong>的墙钟时间（<code>ts_src = "gcs_utc_ms"</code>）。注意：机载剧本执行另用 GNSS-UTC 绝对时间（T0），两者用途不同，请勿混用</td>
+</tr>
+<tr>
+<td><code>pose.x/y/z_mm</code></td>
+<td>毫米</td>
+<td>本地 NED；z 为相对起飞面高度</td>
+</tr>
+<tr>
+<td><code>pose.roll/pitch/yaw_cdeg</code></td>
+<td>厘度（0.01°）</td>
+<td>yaw 以北偏东计</td>
+</tr>
+<tr>
+<td><code>pose.vx/vy/vz_cms</code>、<code>airspeed/groundspeed/climb_cms</code></td>
+<td>厘米/秒</td>
+<td></td>
+</tr>
+<tr>
+<td><code>gnss.fix</code></td>
+<td>—</td>
+<td>0 无 / 2 二维 / 3 三维定位（0–6 按 MAVLink 口径）</td>
+</tr>
+<tr>
+<td><code>gnss.eph_cm / epv_cm</code></td>
+<td>厘米</td>
+<td>水平/垂直定位精度</td>
+</tr>
+<tr>
+<td><code>power.bat_mv</code></td>
+<td>毫伏</td>
+<td></td>
+</tr>
+<tr>
+<td><code>power.curr_ma</code></td>
+<td>毫安</td>
+<td>负值 = 放电</td>
+</tr>
+<tr>
+<td><code>power.bat_pct</code></td>
+<td>0–100</td>
+<td></td>
+</tr>
+<tr>
+<td><code>link.rssi_pct</code></td>
+<td>0–100</td>
+<td>由原始 0–254 标度换算；<code>rssi_raw</code> 保留原值</td>
+</tr>
+<tr>
+<td><code>health.cpu_pct</code></td>
+<td>0–100</td>
+<td>飞控 CPU 负载</td>
+</tr>
+<tr>
+<td><code>health.selftest_ok</code></td>
+<td>bool</td>
+<td>传感器自检（<code>fail_mask == 0</code>）</td>
+</tr>
+<tr>
+<td><code>script.progress_pct</code></td>
+<td>0–100</td>
+<td>剧本执行进度</td>
+</tr>
+<tr>
+<td><code>script.reached</code></td>
+<td>数组</td>
+<td>已到达航点 seq 列表</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>null 规则</strong>：某字段组没有真实数据源时整组为 <code>null</code>（如仿真模式无 GPS → <code>"gnss": null</code>），<strong>不会</strong>出现假 0。订阅方判空即可。
+<strong>补发标记</strong>：重连补发的帧多一个 <code>"replay": true</code> 字段，且 <code>gnss/power/link/health</code> 为 null（历史数据不含扩展列）。</p>
+</blockquote>
+<h2>5. event payload（单机事件，QoS1）</h2>
+<pre><code class="language-json">{
+  &quot;ts&quot;: 1765412988456,
+  &quot;show_id&quot;: 20261225,
+  &quot;slot&quot;: 3,
+  &quot;event&quot;: &quot;TAKEOFF&quot;,
+  &quot;data&quot;: { &quot;from&quot;: &quot;STANDBY&quot; }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>event</th>
+<th>触发时机</th>
+<th>data 典型内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TAKEOFF</code></td>
+<td>起飞（进入起飞阶段）</td>
+<td><code>{"from": "前一 mode"}</code></td>
+</tr>
+<tr>
+<td><code>LAND</code></td>
+<td>降落</td>
+<td><code>{"from": ...}</code></td>
+</tr>
+<tr>
+<td><code>MODE_RTL</code></td>
+<td>切入返航模式</td>
+<td><code>{"from": ...}</code></td>
+</tr>
+<tr>
+<td><code>SHOW_START</code></td>
+<td>剧本开始执行</td>
+<td><code>{"seq": 起始航点}</code></td>
+</tr>
+<tr>
+<td><code>SHOW_PROGRESS</code></td>
+<td>剧本进度每 +10%</td>
+<td><code>{"pct": 30}</code></td>
+</tr>
+<tr>
+<td><code>STATUSTEXT_WARN</code></td>
+<td>飞控告警级 statustext</td>
+<td><code>{"text": "..."}</code></td>
+</tr>
+</tbody>
+</table>
+<p>事件不参与断线补发（避免重复控制语义），请以实时消费为准。</p>
+<h2>6. fleet payload（全队聚合，QoS1，1 Hz）</h2>
+<pre><code class="language-json">{
+  &quot;ts&quot;: 1765412989500,
+  &quot;show_id&quot;: 20261225,
+  &quot;fleet&quot;: {
+    &quot;total&quot;: 6, &quot;online&quot;: 6, &quot;armed&quot;: 6, &quot;showing&quot;: 6,
+    &quot;min_sep_mm&quot;: 2000, &quot;max_pos_err_mm&quot;: null, &quot;avg_bat_pct&quot;: 84
+  },
+  &quot;alerts&quot;: { &quot;L1&quot;: 0, &quot;L2&quot;: 0, &quot;L3&quot;: 0, &quot;L4&quot;: 0 }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fleet.total / online / armed / showing</code></td>
+<td>编队总数 / 在线 / 已解锁 / 正在执行剧本</td>
+</tr>
+<tr>
+<td><code>fleet.min_sep_mm</code></td>
+<td>在线机两两<strong>水平最小间距</strong>（毫米）</td>
+</tr>
+<tr>
+<td><code>fleet.avg_bat_pct</code></td>
+<td>有电量真值机器的平均电量（0–100；无真值 = null）</td>
+</tr>
+<tr>
+<td><code>alerts.L1</code></td>
+<td>离线机数量</td>
+</tr>
+<tr>
+<td><code>alerts.L2</code></td>
+<td>低电量（&lt;20%）机数量</td>
+</tr>
+<tr>
+<td><code>alerts.L3</code></td>
+<td>GPS 未定位机数量</td>
+</tr>
+<tr>
+<td><code>alerts.L4</code></td>
+<td>机间距过近（&lt;1.5 m）机数量</td>
+</tr>
+</tbody>
+</table>
+<p><code>alerts</code> 任一级别 &gt; 0 即建议关注；L4 直接对应空中安全风险。</p>
+<h2>7. health payload（地面站心跳，QoS1，1 Hz，retain）</h2>
+<pre><code class="language-json">{
+  &quot;ts&quot;: 1765412989600,
+  &quot;online&quot;: true,
+  &quot;ver&quot;: &quot;3.2.0&quot;,
+  &quot;mqtt_broker&quot;: &quot;ok&quot;,
+  &quot;published&quot;: 1717, &quot;failed&quot;: 0, &quot;dropped&quot;: 12, &quot;connects&quot;: 1
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>online</code></td>
+<td>地面站存活（异常退出时 broker 发 <code>{"online": false}</code> 遗言）</td>
+</tr>
+<tr>
+<td><code>ver</code></td>
+<td>地面站软件版本</td>
+</tr>
+<tr>
+<td><code>mqtt_broker</code></td>
+<td>与 broker 的连接状态 <code>ok</code> / <code>down</code></td>
+</tr>
+<tr>
+<td><code>published / failed</code></td>
+<td>累计发布成功 / 失败帧数</td>
+</tr>
+<tr>
+<td><code>dropped</code></td>
+<td>内部发送队列满被丢弃的帧数（持续增长说明本地→broker 带宽不足）</td>
+</tr>
+<tr>
+<td><code>connects</code></td>
+<td>累计成功 CONNACK 次数（&gt;1 说明发生过断线重连）</td>
+</tr>
+</tbody>
+</table>
+<h2>8. 订阅接入示例</h2>
+<h3>mosquitto_sub 快速验证</h3>
+<pre><code class="language-bash"># 收一个场次全部数据
+mosquitto_sub -h mqtt.example.com -p 1883 -t 'cluster/20261225/field/+/+' -v
+
+# 只看 fleet 聚合与告警
+mosquitto_sub -h mqtt.example.com -t 'cluster/20261225/field/0/fleet'
+</code></pre>
+<h3>Python（paho-mqtt）</h3>
+<pre><code class="language-python">import json, paho.mqtt.client as mqtt
+
+def on_message(c, u, msg):
+    topic = msg.topic                      # cluster/{show}/{env}/{slot}/{kind}
+    kind  = topic.split('/')[-1]
+    payload = json.loads(msg.payload.decode('utf-8'))
+    if kind == 'telemetry' and payload.get('replay'):
+        return                             # 按需忽略补发帧
+    print(topic, kind, payload.get('ts'), payload.get('slot'))
+
+c = mqtt.Client(client_id='platform-01')
+c.username_pw_set('observer', '****')
+c.on_message = on_message
+c.connect('mqtt.example.com', 1883, keepalive=30)
+c.subscribe('cluster/20261225/field/+/+')
+c.loop_forever()
+</code></pre>
+<h3>零依赖监听工具 mqtt_listen.py（推荐）</h3>
+<p>交付包 <code>tools/</code> 内自带 <code>mqtt_listen.py</code>（纯标准库，无需安装任何第三方包），可直接连 broker 订阅并实时打印上报数据：</p>
+<pre><code class="language-bash"># 默认配置（读脚本同目录 mqtt.json，或内置默认 broker）订阅 cluster/#
+python tools/mqtt_listen.py
+
+# 指定 broker 与过滤条件，落盘 JSONL，30 秒后自动退出
+python tools/mqtt_listen.py --host 81.69.248.210 --port 1883 \
+  --user user002 --pass **** \
+  --topic 'cluster/20261225/field/#' --out listen.jsonl --duration 30
+
+# 打印完整 payload JSON（不做摘要）
+python tools/mqtt_listen.py --full
+</code></pre>
+<p>输出示例：</p>
+<pre><code>[10:32:01] cluster/20260914/sim/0/health  ver=3.2.0 online=True broker=ok pub=17 fail=0 drop=0 conn=1
+[10:32:01] cluster/20260914/sim/0/fleet  total=2 online=2 armed=2 showing=0 min_sep=None alerts={'L1': 0, ...}
+[10:32:02] cluster/20260914/sim/3/telemetry  fsm=IDLE mode=MANUAL z=0.00m prog=None bat=None
+</code></pre>
+<ul>
+<li><code>--out</code> 落盘为 JSONL（每行一个 <code>{ts, topic, qos, payload}</code> 记录），可直接供下游程序离线分析</li>
+<li>断线自动重连（指数退避），Ctrl-C 停止并打印分类统计</li>
+<li>配置文件格式与地面站 <code>mqtt.json</code> 完全一致（host/port/user/pass）</li>
+</ul>
+<h2>9. 接入注意事项</h2>
+<ol>
+<li><strong>QoS0 会丢帧</strong>：telemetry 为 QoS0（1 Hz 高频），网络抖动时允许少量丢失；对完整性要求高的统计请以远程查询端口（SQLite 落库）为准，MQTT 用于实时展示。</li>
+<li><strong>broker 侧建议</strong>：为地面站 client（<code>dbd-airshow</code>）配置足够的连接与发布权限；禁用不必要的 retained 清理。</li>
+<li><strong>时钟口径</strong>：所有 <code>ts</code> 均为地面站 UTC 墙钟毫秒。若平台侧需对齐演出时间轴，请以演出 T0 时刻标定偏移。</li>
+<li><strong>多场次隔离</strong>：同一 broker 承载多套系统时，用 <code>--mqtt-prefix</code>（如 <code>team_a/</code>）与不同 <code>--show-id</code> 区分。</li>
+<li><strong>版本兼容</strong>：payload 字段只增不改；未知字段请忽略，未知 event 类型请丢弃，保证向后兼容。</li>
+</ol>
+</div>
+</body>
+</html>

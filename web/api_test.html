@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>远程操控 API 测试台 · airshow 3.3.2</title>
+<style>
+:root { --ink:#1a1f2e; --muted:#5b6472; --line:#e3e6ec; --accent:#0f5aa8; --ok:#1a7f37; --err:#b23b1e; --bg:#f7f8fa; --panel-h:#f0f3f7; }
+* { box-sizing:border-box; }
+html, body { height:100%; }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif; overflow:hidden; }
+
+/* ---- 顶栏（仅标题，不含配置） ---- */
+.top { padding:10px 18px 8px; border-bottom:1px solid var(--line); background:#fff; }
+.top h1 { font-size:18px; margin:0; display:inline; }
+.top .note { color:var(--muted); font-size:12px; }
+.top .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+
+/* ---- 双栏布局：左配置 / 右状态。各栏独立滚动，绝不重叠 ---- */
+.layout { display:grid; grid-template-columns: minmax(340px, 34%) 1fr; gap:12px; padding:12px 18px 12px; height:calc(100vh - 62px); }
+.col { display:flex; flex-direction:column; gap:12px; overflow-y:auto; min-height:0; min-width:0; }
+
+/* ---- 折叠面板 ---- */
+.panel { background:#fff; border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column; flex-shrink:0; }
+.ph { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--panel-h); border-radius:8px 8px 0 0; cursor:pointer; user-select:none; flex-shrink:0; }
+.ph:hover { background:#e8eef6; }
+.ph .chev { font-size:11px; color:var(--muted); transition:transform .15s; display:inline-block; width:12px; }
+.panel.collapsed .ph .chev { transform:rotate(-90deg); }
+.ph h2 { font-size:14px; margin:0; color:var(--accent); flex:1; }
+.ph .hint { font-size:11px; color:var(--muted); }
+.pb { padding:10px 12px 12px; }
+.panel.collapsed .pb { display:none; }
+.panel.collapsed { border-radius:8px; }
+
+/* ---- 表单 ---- */
+input, select, textarea { font:13px Consolas,monospace; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+input { width:100%; }
+select { width:100%; }
+.frow { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+.frow > label { font-size:12px; color:var(--muted); width:44px; flex-shrink:0; }
+button { border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 12px; cursor:pointer; font-size:13px; white-space:nowrap; }
+button:hover { border-color:var(--accent); color:var(--accent); }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+button.primary:hover { opacity:.9; color:#fff; }
+button.flow { background:#eef4fb; }
+button.danger { color:var(--err); }
+.btnrow { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
+.note { color:var(--muted); font-size:12px; }
+
+/* ---- 端点分组（可折叠） ---- */
+.g { border:1px solid var(--line); border-radius:6px; margin-bottom:8px; overflow:hidden; }
+.gh { display:flex; align-items:center; gap:8px; padding:6px 10px; background:var(--panel-h); cursor:pointer; user-select:none; font-size:12.5px; font-weight:600; }
+.gh:hover { background:#e8eef6; }
+.gh .chev { font-size:10px; color:var(--muted); transition:transform .15s; display:inline-block; width:10px; }
+.g.collapsed .gh .chev { transform:rotate(-90deg); }
+.gh .cnt { font-size:11px; color:var(--muted); font-weight:400; }
+.gb { display:none; }
+.g:not(.collapsed) .gb { display:block; }
+.ep { display:flex; align-items:center; gap:8px; padding:5px 10px; cursor:pointer; border-top:1px solid var(--line); }
+.ep:first-child { border-top:none; }
+.ep:hover { background:#eef4fb; }
+.ep.sel { background:#eef4fb; }
+.ep .m { font-size:11px; font-weight:700; width:44px; text-align:center; border-radius:4px; padding:2px 0; flex-shrink:0; }
+.m-GET { background:#e7f0fb; color:var(--accent); }
+.m-POST { background:#fdf1e7; color:#c05f1e; }
+.m-DELETE { background:#fbe9ec; color:#a8233a; }
+.ep .p { font:12px Consolas,monospace; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* ---- 请求编辑 ---- */
+#curEp { font:12px Consolas,monospace; word-break:break-all; }
+textarea#body { width:100%; min-height:170px; white-space:pre; resize:vertical; }
+
+/* ---- 响应 ---- */
+.resp-head { display:flex; gap:10px; align-items:baseline; margin-bottom:8px; flex-wrap:wrap; }
+#status { font-weight:700; }
+#status.ok { color:var(--ok); } #status.err { color:var(--err); }
+#latency, #tid { font:12px Consolas,monospace; color:var(--muted); }
+pre#resp { background:#0f1720; color:#dbe4ee; padding:12px 14px; border-radius:8px; overflow:auto; max-height:420px; font:12.5px/1.6 Consolas,monospace; margin:0; }
+
+/* ---- 运行状态/速度 ---- */
+.stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:8px; }
+.stat { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+.stat .k { font-size:11px; color:var(--muted); }
+.stat .v { font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; }
+.stat .v.ok { color:var(--ok); } .stat .v.err { color:var(--err); }
+
+/* ---- 日志 ---- */
+.history { max-height:300px; overflow:auto; }
+.history table { width:100%; border-collapse:collapse; font-size:12px; }
+.history td, .history th { border-bottom:1px solid var(--line); padding:4px 6px; text-align:left; white-space:nowrap; }
+.history td.path { max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+.history th { position:sticky; top:0; background:#fff; }
+.warn { color:#b23b1e; }
+
+/* ---- 远程控制分栏 ---- */
+.remote-stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(100px, 1fr)); gap:6px; margin-bottom:8px; }
+.remote-sub { font-size:12px; color:var(--muted); font-weight:600; margin:8px 0 4px; }
+.rmt-ok { color:var(--ok); font-weight:600; }
+.rmt-fail { color:var(--err); font-weight:600; }
+.rmt-pend { color:#c05f1e; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>远程操控 API 测试台</h1> <span class="note">airshow 3.3.2 · 控制面 8153</span>
+  <div class="sub">端点契约见《v3.3-远程操控API-对外对接》；全部请求落审计日志（GET 状态类除外）。左侧=配置，右侧=状态/日志/速度；点击各栏标题可折叠。</div>
+</div>
+
+<div class="layout">
+  <!-- ============ 左栏：配置 ============ -->
+  <div class="col" id="colL">
+
+    <div class="panel" id="p-conn">
+      <div class="ph" data-fold="p-conn"><span class="chev">▼</span><h2>连接配置</h2><span class="hint" id="verHint">未探活</span></div>
+      <div class="pb">
+        <div class="frow"><label>Base</label><input id="base" value=""></div>
+        <div class="frow"><label>Token</label>
+          <select id="token">
+            <option value="tok-viewer-0001">viewer · tok-viewer-0001</option>
+            <option value="tok-operator-01" selected>operator · tok-operator-01</option>
+            <option value="tok-admin-0001">admin · tok-admin-0001</option>
+          </select>
+        </div>
+        <div class="frow"><label>自定义</label><input id="tokenCustom" placeholder="或自定义 token（优先）"></div>
+        <div class="btnrow">
+          <button id="btnVersion">GET /version 探活</button>
+          <button id="btnFlow" class="flow">▶ 一键流程（devices→rtk→preflight）</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-ep">
+      <div class="ph" data-fold="p-ep"><span class="chev">▼</span><h2>端点</h2><span class="hint">点击载入请求</span></div>
+      <div class="pb"><div id="endpoints"></div></div>
+    </div>
+
+    <div class="panel" id="p-req">
+      <div class="ph" data-fold="p-req"><span class="chev">▼</span><h2>请求</h2><span class="hint" id="permHint"></span></div>
+      <div class="pb">
+        <div style="margin-bottom:6px"><span id="curEp" class="note">— 未选择端点</span></div>
+        <textarea id="body" spellcheck="false">{}</textarea>
+        <div class="btnrow">
+          <button id="btnSend" class="primary">发送</button>
+          <button id="btnFmt">格式化</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ============ 右栏：状态 / 日志 / 速度 ============ -->
+  <div class="col" id="colR">
+
+    <div class="panel" id="p-stats">
+      <div class="ph" data-fold="p-stats"><span class="chev">▼</span><h2>运行状态 / 速度</h2><span class="hint" id="pageUp"></span></div>
+      <div class="pb">
+        <div class="stats">
+          <div class="stat"><div class="k">总请求数</div><div class="v" id="stTotal">0</div></div>
+          <div class="stat"><div class="k">成功 (2xx)</div><div class="v ok" id="stOk">0</div></div>
+          <div class="stat"><div class="k">失败</div><div class="v err" id="stErr">0</div></div>
+          <div class="stat"><div class="k">平均耗时</div><div class="v" id="stAvg">—</div></div>
+          <div class="stat"><div class="k">最大耗时</div><div class="v" id="stMax">—</div></div>
+          <div class="stat"><div class="k">最近 60s 频率</div><div class="v" id="stRate">0 /min</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-remote">
+      <div class="ph" data-fold="p-remote"><span class="chev">▼</span><h2>远程控制</h2><span class="hint" id="rmHint">自动刷新 3s</span></div>
+      <div class="pb">
+        <div class="remote-stats">
+          <div class="stat"><div class="k">已注册回调</div><div class="v" id="rmCbs">0</div></div>
+          <div class="stat"><div class="k">待投递</div><div class="v rmt-pend" id="rmPend">0</div></div>
+          <div class="stat"><div class="k">投递成功</div><div class="v rmt-ok" id="rmOk">0</div></div>
+          <div class="stat"><div class="k">投递失败</div><div class="v rmt-fail" id="rmFail">0</div></div>
+        </div>
+        <div class="remote-sub">近期远程命令（服务端实测，含本页请求）</div>
+        <div class="history" style="max-height:180px"><table id="rmEvents">
+          <thead><tr><th>时间</th><th>方法</th><th>路径</th><th>角色</th><th>HTTP</th><th>code</th></tr></thead><tbody></tbody>
+        </table></div>
+        <div class="remote-sub">Webhook 投递（命令回送/事件推送及回应）</div>
+        <div class="history" style="max-height:180px"><table id="rmWebhook">
+          <thead><tr><th>时间</th><th>事件</th><th>trace_id</th><th>状态</th><th>尝试</th><th>最近回码</th></tr></thead><tbody></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-resp">
+      <div class="ph" data-fold="p-resp"><span class="chev">▼</span><h2>响应</h2><span class="hint" id="respHint"></span></div>
+      <div class="pb">
+        <div class="resp-head">
+          <span id="status">—</span>
+          <span id="latency"></span>
+          <span id="tid"></span>
+          <button id="btnPoll" style="display:none">轮询该 op</button>
+        </div>
+        <pre id="resp">// 选择左侧端点 → 发送</pre>
+      </div>
+    </div>
+
+    <div class="panel" id="p-hist">
+      <div class="ph" data-fold="p-hist"><span class="chev">▼</span><h2>请求日志</h2><span class="hint"><button id="btnClear" class="danger" style="padding:2px 8px;font-size:11px">清空</button></span></div>
+      <div class="pb">
+        <div class="history"><table id="hist"><thead><tr><th>时间</th><th>方法</th><th>路径</th><th>状态</th><th>code</th><th>trace_id</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const EP = [
+  ["设备与状态", [
+    ["GET","/api/v1/devices","设备表+preflight 阶段","viewer","-"],
+    ["GET","/api/v1/drone/1","单机快照","viewer","-"],
+    ["GET","/api/v1/drone/all","全体快照","viewer","-"],
+    ["GET","/api/v1/map","方位地图数据","viewer","-"],
+  ]],
+  ["RTK 基站", [
+    ["GET","/api/v1/rtk/status","基站状态/RTCM 统计","viewer","-"],
+    ["POST","/api/v1/rtk/status","注入基站状态（operator）","operator",'{\n  "lat": 22.5871251,\n  "lon": 113.9432101,\n  "alt_m": 18.2,\n  "heading_deg": 32.5,\n  "surveyed": true\n}'],
+    ["POST","/api/v1/rtk/lock","锁定演出原点（admin）","admin","{}"],
+  ]],
+  ["轨迹文件下发", [
+    ["POST","/api/v1/control/file/upload","下发文件（operator；builtin=仿真走剧本管线）","operator",'{\n  "slot": "all",\n  "name": "show.bin",\n  "builtin": true,\n  "data_b64": "aGVsbG8=",\n  "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"\n}'],
+    ["POST","/api/v1/control/file/verify","复核本地装载记录（operator）","operator",'{\n  "slot": 1\n}'],
+    ["GET","/api/v1/control/file/list/1","文件记录","viewer","-"],
+    ["GET","/api/v1/control/ops","后台任务列表","viewer","-"],
+  ]],
+  ["起飞前/后检查", [
+    ["POST","/api/v1/control/preflight","发起检查（operator）","operator",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/postflight","落地后检查（operator）","operator",'{\n  "slot": "all"\n}'],
+  ]],
+  ["飞行控制（全部审计）", [
+    ["POST","/api/v1/control/arm","解锁（admin；须 READY）","admin",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/disarm","锁定（operator）","operator",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/mode","切模式 rtl/land/loiter（operator）","operator",'{\n  "slot": "all",\n  "mode": "rtl"\n}'],
+    ["POST","/api/v1/control/start_show","T0 联动起飞（admin；须全体 READY）","admin",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/rtl","一键返航（operator）","operator",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/abort","急停（admin）","admin",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/raw_cmd","白名单透传（admin）","admin",'{\n  "slot": 1,\n  "msg_id": 176,\n  "params": {"p1": 4}\n}'],
+    ["POST","/api/v1/control/run_mode","人工/自动（admin）","admin",'{\n  "run_mode": "manual"\n}'],
+  ]],
+  ["Webhook 回调（§6 · v3.3.2 已实现）", [
+    ["POST","/api/v1/control/callback","注册回调（admin）","admin",'{\n  "url": "http://192.168.8.50:9000/show/callback",\n  "events": ["file.upload_done", "preflight.result", "fault.raised",\n             "show.started", "postflight.result"],\n  "secret": "hmac-shared-secret-2026"\n}'],
+    ["GET","/api/v1/control/callback","已注册回调列表（admin）","admin","-"],
+    ["DELETE","/api/v1/control/callback/cb-01","注销回调（admin）","admin","-"],
+    ["GET","/api/v1/control/callback/deliveries","投递记录+重试状态（operator）","operator","-"],
+  ]],
+  ["日志", [
+    ["GET","/api/v1/control/log?limit=20","审计日志（operator）","operator","-"],
+    ["GET","/api/v1/control/ops","任务列表","viewer","-"],
+    ["GET","/api/v1/control/events","近期远程交互环（viewer）","viewer","-"],
+  ]],
+];
+let cur = null, lastOp = null;
+
+function token() { return document.getElementById("tokenCustom").value.trim() || document.getElementById("token").value; }
+function base() { return document.getElementById("base").value.trim().replace(/\/$/, ""); }
+const $ = id => document.getElementById(id);
+
+// ---- 折叠/展开（面板 + 端点分组；localStorage 持久化）----
+const FOLD_KEY = "apitest.folds.v31";
+let folds = {};
+try { folds = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); } catch (_) {}
+function applyFold(el, id) {
+  if (folds[id]) el.classList.add("collapsed");
+}
+function toggleFold(el, id) {
+  el.classList.toggle("collapsed");
+  folds[id] = el.classList.contains("collapsed") ? 1 : 0;
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch (_) {}
+}
+document.querySelectorAll(".ph[data-fold]").forEach(h => {
+  const id = h.dataset.fold, panel = h.parentElement;
+  applyFold(panel, id);
+  h.onclick = e => { if (e.target.closest("button")) return; toggleFold(panel, id); };
+});
+
+// ---- 端点列表（分组可折叠）----
+const eps = $("endpoints");
+EP.forEach(([gname, list], gi) => {
+  const gid = "g" + gi;
+  const g = document.createElement("div"); g.className = "g";
+  const gh = document.createElement("div"); gh.className = "gh";
+  gh.innerHTML = `<span class="chev">▼</span>${gname} <span class="cnt">(${list.length})</span>`;
+  g.appendChild(gh);
+  const gb = document.createElement("div"); gb.className = "gb";
+  for (const [m, p, d, perm, body] of list) {
+    const row = document.createElement("div"); row.className = "ep";
+    row.innerHTML = `<span class="m m-${m}">${m}</span><span class="p" title="${p}">${p}</span>`;
+    row.title = d + "（" + perm + "+）";
+    row.onclick = () => {
+      cur = { m, p, body };
+      document.querySelectorAll(".ep.sel").forEach(x => x.classList.remove("sel"));
+      row.classList.add("sel");
+      $("curEp").textContent = m + " " + p + "  ·  " + d;
+      $("permHint").textContent = perm + "+";
+      $("body").value = body === "-" ? "{}" : body;
+      // 若请求面板被折叠则自动展开
+      if ($("p-req").classList.contains("collapsed")) toggleFold($("p-req"), "p-req");
+    };
+    gb.appendChild(row);
+  }
+  g.appendChild(gb);
+  applyFold(g, gid);
+  gh.onclick = () => toggleFold(g, gid);
+  eps.appendChild(g);
+});
+$("base").value = location.origin;
+
+// ---- 运行状态/速度统计 ----
+const S = { total: 0, ok: 0, err: 0, ms: [], t: [] };
+const t0 = Date.now();
+function renderStats() {
+  $("stTotal").textContent = S.total;
+  $("stOk").textContent = S.ok;
+  $("stErr").textContent = S.err;
+  $("stAvg").textContent = S.ms.length ? Math.round(S.ms.reduce((a,b)=>a+b,0)/S.ms.length) + "ms" : "—";
+  $("stMax").textContent = S.ms.length ? Math.max(...S.ms) + "ms" : "—";
+  const now = Date.now();
+  $("stRate").textContent = S.t.filter(x => now - x < 60000).length + " /min";
+  const up = Math.floor((now - t0) / 1000);
+  $("pageUp").textContent = "页面已运行 " + (up >= 60 ? Math.floor(up/60) + "m" + (up%60) + "s" : up + "s");
+}
+setInterval(renderStats, 5000);
+renderStats();
+
+async function call(m, path, bodyText) {
+  const t = performance.now();
+  let resp, text;
+  try {
+    resp = await fetch(base() + path, {
+      method: m,
+      headers: { "Authorization": "Bearer " + token(), "Content-Type": "application/json" },
+      body: m === "GET" ? undefined : (bodyText || "{}"),
+    });
+    text = await resp.text();
+  } catch (e) { text = "网络错误: " + e; resp = { status: 0 }; }
+  const ms = Math.round(performance.now() - t);
+  let j = null;
+  try { j = JSON.parse(text); } catch (_) {}
+  const ok = resp.status >= 200 && resp.status < 300;
+  S.total++; ok ? S.ok++ : S.err++; S.ms.push(ms); S.t.push(Date.now());
+  if (S.ms.length > 500) S.ms.shift();
+  renderStats();
+  const st = $("status");
+  st.textContent = "HTTP " + (resp.status || 0);
+  st.className = ok ? "ok" : "err";
+  $("latency").textContent = ms + "ms";
+  const tid = j && j.trace_id ? j.trace_id : "—";
+  $("tid").textContent = "trace_id " + tid;
+  $("resp").textContent = j ? JSON.stringify(j, null, 2) : text;
+  $("respHint").textContent = m + " " + path;
+  if (j && j.data && j.data.op_id) { lastOp = j.data.op_id; $("btnPoll").style.display = ""; }
+  else $("btnPoll").style.display = "none";
+  // 历史日志
+  const tb = document.querySelector("#hist tbody");
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${new Date().toLocaleTimeString()}</td><td>${m}</td><td class="path" title="${path}">${path}</td>
+    <td>${resp.status}</td><td>${j ? j.code : "?"}</td><td>${tid}</td>`;
+  tb.prepend(tr);
+  while (tb.rows.length > 100) tb.deleteRow(-1);
+  // 若响应面板被折叠则自动展开
+  if ($("p-resp").classList.contains("collapsed")) toggleFold($("p-resp"), "p-resp");
+  return j;
+}
+
+$("btnSend").onclick = () => {
+  if (!cur) return alert("先在左侧「端点」中选择一个接口");
+  call(cur.m, cur.p, $("body").value);
+};
+$("btnFmt").onclick = () => {
+  try { $("body").value = JSON.stringify(JSON.parse($("body").value), null, 2); } catch (e) { alert(e); }
+};
+$("btnVersion").onclick = async () => {
+  const j = await call("GET", "/api/v1/version");
+  if (j && j.data && j.data.dbd_ver) $("verHint").textContent = "服务 " + j.data.dbd_ver;
+};
+$("btnPoll").onclick = () => {
+  if (!lastOp) return;
+  const kind = lastOp.startsWith("upl") ? "/api/v1/control/file/upload/" : "/api/v1/control/preflight/";
+  call("GET", kind + lastOp);
+};
+$("btnFlow").onclick = async () => {
+  await call("GET", "/api/v1/devices");
+  await call("POST", "/api/v1/rtk/status", JSON.stringify({lat: 22.5871251, lon: 113.9432101, alt_m: 18.2, heading_deg: 32.5, surveyed: true}));
+  await call("POST", "/api/v1/rtk/lock", "{}");
+  await call("POST", "/api/v1/control/preflight", JSON.stringify({slot: "all"}));
+};
+$("btnClear").onclick = e => { e.stopPropagation(); document.querySelector("#hist tbody").innerHTML = ""; };
+
+// ---- 远程控制分栏（3s 轮询服务端实测；面板折叠时跳过）----
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+}
+async function pollRemote() {
+  if ($("p-remote").classList.contains("collapsed")) return;
+  try {
+    const ev = await (await fetch(base() + "/api/v1/control/events",
+      { headers: { "Authorization": "Bearer " + token() } })).json();
+    if (ev && ev.data) {
+      const ws = ev.data.webhook_stats || {};
+      $("rmCbs").textContent = ev.data.callbacks ?? 0;
+      $("rmPend").textContent = ev.data.pending_deliveries ?? 0;
+      $("rmOk").textContent = ws.success ?? 0;
+      $("rmFail").textContent = ws.failed ?? 0;
+      $("rmHint").textContent = "回调 " + (ev.data.callbacks ?? 0) + " · 积压 " + (ev.data.pending_deliveries ?? 0);
+      const tb = document.querySelector("#rmEvents tbody");
+      tb.innerHTML = (ev.data.items || []).slice(0, 30).map(x =>
+        `<tr><td>${esc(new Date(x.ts).toLocaleTimeString())}</td><td>${esc(x.method)}</td>` +
+        `<td class="path" title="${esc(x.path)}">${esc(x.path)}</td><td>${esc(x.role)}</td>` +
+        `<td>${x.http}</td><td>${x.code}</td></tr>`).join("");
+    }
+  } catch (_) {}
+  try {
+    const dl = await (await fetch(base() + "/api/v1/control/callback/deliveries",
+      { headers: { "Authorization": "Bearer " + token() } })).json();
+    if (dl && dl.data) {
+      const all = [...(dl.data.pending || []), ...(dl.data.done || [])];
+      const tb = document.querySelector("#rmWebhook tbody");
+      tb.innerHTML = all.slice(0, 30).map(x => {
+        const at = x.attempts || [];
+        const last = at.length ? at[at.length - 1] : {};
+        const st = x.status === "success" ? '<span class="rmt-ok">成功</span>'
+                 : x.status === "failed"  ? '<span class="rmt-fail">失败</span>'
+                 : '<span class="rmt-pend">' + esc(x.status) + '</span>';
+        return `<tr><td>${esc(new Date(x.ts).toLocaleTimeString())}</td>` +
+          `<td class="path" title="${esc(x.event)}">${esc(x.event)}</td>` +
+          `<td>${esc(x.trace_id || "—")}</td><td>${st}</td><td>${at.length}</td>` +
+          `<td title="${esc(last.detail || "")}">${last.code ?? "—"}</td></tr>`;
+      }).join("");
+    }
+  } catch (_) {}
+}
+setInterval(pollRemote, 3000);
+pollRemote();
+</script>
+</body>
+</html>
