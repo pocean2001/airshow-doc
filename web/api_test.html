@@ -220,6 +220,10 @@ const EP = [
     ["GET","/api/v1/rtk/status","基站状态/RTCM 统计","viewer","-"],
     ["POST","/api/v1/rtk/status","注入基站状态（operator）","operator",'{\n  "lat": 22.5871251,\n  "lon": 113.9432101,\n  "alt_m": 18.2,\n  "heading_deg": 32.5,\n  "surveyed": true\n}'],
     ["POST","/api/v1/rtk/lock","锁定演出原点（admin）","admin","{}"],
+    ["POST","/api/v1/rtk/sim/start","虚拟基站流启动（v3.5）","operator",'{\n  "lat": 22.5871251,\n  "lon": 113.9432101,\n  "alt_m": 18.2,\n  "heading_deg": 32.5,\n  "period_ms": 1000,\n  "auto_lock": true\n}'],
+    ["POST","/api/v1/rtk/sim/stop","虚拟基站流停止（v3.5）","operator","{}"],
+    ["POST","/api/v1/rtk/source","RTK 输入通道切换 sim/real（v3.5 预留）","operator",'{\n  "mode": "real"\n}'],
+    ["GET","/api/v1/rtk/sim","虚拟基站流状态（v3.5）","viewer","-"],
   ]],
   ["轨迹文件下发", [
     ["POST","/api/v1/control/file/upload","下发文件（operator；builtin=仿真走剧本管线）","operator",'{\n  "slot": "all",\n  "name": "show.bin",\n  "builtin": true,\n  "data_b64": "aGVsbG8=",\n  "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"\n}'],

@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>远程操控 HTTP API · 外部对接文档（airshow v3.5）</title>
+<style>
+:root { --ink:#1a1f2e; --muted:#5b6472; --line:#e3e6ec; --accent:#0f5aa8; --bg:#f7f8fa; --card:#ffffff; --code:#f1f3f6; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif; }
+.wrap { max-width:900px; margin:0 auto; padding:48px 32px 80px; background:var(--card); }
+h1 { font-size:26px; border-bottom:3px solid var(--accent); padding-bottom:12px; margin:0 0 8px; }
+h2 { font-size:20px; color:var(--accent); margin-top:40px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+h3 { font-size:16px; margin-top:24px; }
+h4 { font-size:15px; margin-top:20px; }
+blockquote { margin:12px 0; padding:10px 16px; border-left:4px solid var(--accent); background:#eef4fb; color:var(--muted); border-radius:0 6px 6px 0; }
+blockquote strong { color:#b23b1e; }
+table { border-collapse:collapse; width:100%; margin:14px 0; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 12px; text-align:left; vertical-align:top; }
+th { background:#eef2f7; font-weight:600; }
+tr:nth-child(even) td { background:#fafbfc; }
+code { font-family:Consolas,"JetBrains Mono",monospace; font-size:13px; background:var(--code); padding:2px 5px; border-radius:4px; }
+pre { background:#0f1720; color:#dbe4ee; padding:16px 18px; border-radius:8px; overflow-x:auto; }
+pre code { background:none; color:inherit; padding:0; font-size:13px; line-height:1.6; }
+hr { border:none; border-top:1px solid var(--line); margin:28px 0; }
+ul, ol { padding-left:24px; }
+.meta { color:var(--muted); font-size:13px; margin-bottom:28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>远程操控 HTTP API · 外部对接文档</h1>
+<blockquote>版本：v3.5 对外接口契约（2026-12-24）<br>适用：远程控制台 / 演出指挥系统 对接集群无人机地面站远程操控能力<br>说明：本文档为对外对接契约，接口以随 v3.5 正式版交付的《接口变更说明》为准；标注 <code>（规划）</code> 的字段在联调期可能微调<br>对应系统实现版本：<code>airshow-qemu-rs 3.3.6</code>（三面 <code>/api/version</code> 的 <code>dbd_ver=3.3.6</code>）；v3.5 为对外 API 契约版本，v3.4 契约见《v3.4-远程操控API-对外对接》。<br>v3.5 增补（相对 v3.4）：FTP 通知与完整构建校验（§4.11：file/notify / file/distribute / fault/clear）、虚拟 RTK 基站与输入通道切换（§4.2：rtk/sim + rtk/source）、showhook 事件 4→6（+ABORTED / +FAULT_CLEARED，§4.10 / §5.5）、postflight 故障码定稿（§6：F201–F203），错误码扩展 1302 / 2024。<br>本版同时按 3.3.6 实现校正了 v3.4 文档中与实现不一致的示例（preflight 同步执行、file/upload 进度结构、start_show/mode/raw_cmd 参数口径、drone/map/devices 响应结构），<strong>以本文档为最终对接口径</strong>。</blockquote>
+<hr>
+<h2>1. 接入概述</h2>
+<table>
+<tr><th>项</th><th>值</th></tr>
+<tr><td>控制面（本文档全部接口）</td><td><code>http://&lt;地面站IP&gt;:8153</code></td></tr>
+<tr><td>数据查询面（只读，遥测/航测数据）</td><td><code>http://&lt;地面站IP&gt;:8152</code>（另见《DB 接口外部接入指南》）</td></tr>
+<tr><td>协议</td><td>HTTP/1.1，<code>Content-Type: application/json</code>，UTF-8</td></tr>
+<tr><td>鉴权</td><td><code>Authorization: Bearer &lt;token&gt;</code></td></tr>
+<tr><td>限流</td><td>每 token 10 请求/秒，超限返回 HTTP 429</td></tr>
+<tr><td>时间口径</td><td>全部毫秒时间戳均为 <strong>UTC epoch ms</strong>（字段名带 <code>utc_ms</code> / <code>ts</code>）</td></tr>
+</table>
+<p>地面站以 <code>slot</code>（机位编号）标识每架无人机；本文档中 <code>{slot}</code> 支持 <code>all</code> 表示全体。</p>
+<hr>
+<h2>2. 鉴权与角色</h2>
+<p>三档角色，token 由地面站管理员发放：</p>
+<table>
+<tr><th>角色</th><th>能力</th></tr>
+<tr><td><code>viewer</code></td><td>状态查询类（devices / drone / map / rtk 状态 / 文件清单 / 任务进度 / ops）</td></tr>
+<tr><td><code>operator</code></td><td>检查类与常规控制（文件下发 / MAT 上传 / FTP 通知与构建校验 / 已构建舞步下发 / 故障解除 / preflight / verify / disarm / mode / rtl / start_show / 日志 / rtk 状态注入与虚拟基站 / showhook 投递记录与演练触发）</td></tr>
+<tr><td><code>admin</code></td><td>危险操作（arm / abort / raw_cmd / run_mode / rtk lock / 回调管理 / 纪要 showhook 注册与注销）</td></tr>
+</table>
+<blockquote>版本探针 <code>GET /api/v1/version</code>（8153）与 <code>GET /api/version</code>（8770）免鉴权；<code>GET /api/v1/version</code>（8152）同样免鉴权。</blockquote>
+<blockquote>危险操作默认要求 admin；现场可经地面站配置降级为 operator。鉴权失败返回 HTTP 401，权限不足返回 HTTP 403。</blockquote>
+<hr>
+<h2>3. 统一响应包</h2>
+<p>所有接口返回统一结构：</p>
+<pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "trace_id": "7c1e4d2a9b",
+  "data": { }
+}</code></pre>
+<table>
+<tr><th>字段</th><th>类型</th><th>说明</th></tr>
+<tr><td><code>code</code></td><td>int</td><td><code>0</code> 成功；非 0 见错误码表</td></tr>
+<tr><td><code>msg</code></td><td>string</td><td>人读结果描述</td></tr>
+<tr><td><code>trace_id</code></td><td>string</td><td>本次请求追踪 ID；<strong>写操作请保存</strong>，用于审计与回调关联</td></tr>
+<tr><td><code>data</code></td><td>object</td><td>业务数据，失败时可为 <code>null</code></td></tr>
+</table>
+<h3>错误码表</h3>
+<table>
+<tr><th>HTTP</th><th>code</th><th>含义</th></tr>
+<tr><td>200</td><td>0</td><td>成功</td></tr>
+<tr><td>400</td><td>1001</td><td>参数无效（缺字段 / 类型错 / 越界）</td></tr>
+<tr><td>401</td><td>1101</td><td>未鉴权 / token 无效</td></tr>
+<tr><td>403</td><td>1102</td><td>角色权限不足</td></tr>
+<tr><td>404</td><td>1201</td><td>资源不存在（slot / op_id / callback_id）</td></tr>
+<tr><td>404</td><td>1002</td><td>路由未匹配（路径或方法不存在）</td></tr>
+<tr><td>409</td><td>1301</td><td>状态冲突（如 preflight 未 READY 请求 arm）</td></tr>
+<tr><td>409</td><td>1302</td><td>RTK 处于 sim 输入通道，<code>POST /rtk/status</code> 真实注入被拒（先切回 real，见 §4.2）</td></tr>
+<tr><td>409</td><td>2013</td><td><code>mat_sha256</code> 变更但 <code>script_rev</code> 未递增（MAT 上传）</td></tr>
+<tr><td>422</td><td>2011</td><td>MAT SHA-256 不匹配，文件损坏或被替换（整单拒绝、不落盘、不发事件）</td></tr>
+<tr><td>429</td><td>1401</td><td>触发限流</td></tr>
+<tr><td>400</td><td>2010</td><td><code>sha256</code> 格式非法（头 <code>X-File-Sha256</code> 与 body <code>sha256</code> 均须 64 位 hex）</td></tr>
+<tr><td>400</td><td>2012</td><td>头/body 声明不一致，或声明字节数与实际不符</td></tr>
+<tr><td>422</td><td>2024</td><td>FTP 文件不可读 / <code>files[].path</code> 含 <code>..</code>（file/notify，见 §4.11）</td></tr>
+<tr><td>500</td><td>1501</td><td>内部错误（<code>msg</code> 带原因）</td></tr>
+</table>
+<p>示例——preflight 未就绪时请求 arm：</p>
+<pre><code>{
+  "code": 1301,
+  "msg": "slot 1 preflight=FAULT(F103 相对位置超限)，拒绝 arm",
+  "trace_id": "e511c0a2f3",
+  "data": { "slot": 1, "phase": "FAULT", "fault_code": "F103" }
+}</code></pre>
+<hr>
+<h2>4. API 清单总表（含请求/响应实例）</h2>
+<hr>
+<h3>4.1 设备与状态（viewer+）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>GET</td><td><code>/api/v1/devices</code></td><td>全体设备表：在线状态 / preflight 阶段 / 授时偏移</td></tr>
+<tr><td>GET</td><td><code>/api/v1/drone/{slot}</code></td><td>单机快照：姿态位置 + 相对位置(ENU) + 检查状态</td></tr>
+<tr><td>GET</td><td><code>/api/v1/map</code></td><td>基站原点/朝向 + 各机 ENU 相对坐标 + 围栏参数</td></tr>
+</table>
+<h4>实例 · GET /api/v1/devices —— 设备表</h4>
+<p>响应包：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "a01b02",
+  "data": {
+    "run_mode": "manual",
+    "ts": 1797590400000,
+    "drones": [
+      {
+        "id": 1, "online": true, "armed": false, "mode": "STAB",
+        "battery_pct": 95, "gps_fix": 4, "gps_sats": 12,
+        "phase": "READY", "fault_code": null,
+        "file": { "loaded": true, "crc32": "1adc0a42", "sha256_ok": true, "bytes": 96492 }
+      },
+      {
+        "id": 2, "online": true, "armed": false, "mode": "STAB",
+        "battery_pct": 92, "gps_fix": 3, "gps_sats": 9,
+        "phase": "READY", "fault_code": null,
+        "file": { "loaded": true, "crc32": "1adc0a43", "sha256_ok": true, "bytes": 96492 }
+      }
+    ]
+  }
+}</code></pre>
+<p><code>phase</code> 取值：<code>IDLE</code>（未检查）/ <code>READY</code> / <code>FAULT</code>（preflight 检查产出）/ <code>STANDBY</code>（postflight 通过）。<code>SYNC_PEND / TIME_OK / RTK_OK / POS_OK</code> 为保留占位，当前实现不产出。</p>
+<h4>实例 · GET /api/v1/drone/{slot} —— 单机快照</h4>
+<p>响应包：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "a01b03",
+  "data": {
+    "ts": 1797590400123,
+    "data": {
+      "id": 1, "online": true, "armed": false, "mode": "STAB",
+      "lat": 22.5872160, "lon": 113.9432101, "alt": 18.32,
+      "x": 12.4, "y": -3.1, "z": 0.12,
+      "vx": 0.0, "vy": 0.0, "vz": 0.0,
+      "roll": 0.0, "pitch": 0.0, "yaw": 90.0,
+      "battery_pct": 95, "gps_fix": 4, "gps_sats": 12,
+      "phase": "READY", "fault_code": null,
+      "checked_ms": 1797590399000,
+      "checks": [ { "name": "file_ready", "pass": true, "detail": "show_1.bin crc32+sha256 ok" } ],
+      "file": { "loaded": true, "crc32": "1adc0a42", "sha256_ok": true, "bytes": 96492 }
+    }
+  }
+}</code></pre>
+<h4>实例 · GET /api/v1/map —— 方位地图数据</h4>
+<p>响应包：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "a01b04",
+  "data": {
+    "ts": 1797590400500,
+    "origin": { "lat": 22.5871251, "lon": 113.9432101, "alt_m": 18.2,
+                "heading_deg": 32.5, "locked": true, "age_ms": 800 },
+    "fence": { "radius_m": 300, "z_min_m": 0, "z_max_m": 150 },
+    "drones": [
+      { "slot": 1, "armed": false, "heading_deg": 90.0,
+        "pos": { "e_m": 12.4, "n_m": -3.1, "u_m": 0.12 } },
+      { "slot": 2, "armed": false, "heading_deg": 270.0,
+        "pos": { "e_m": -8.7, "n_m": 5.2, "u_m": 0.10 } }
+    ]
+  }
+}</code></pre>
+<hr>
+<h3>4.2 RTK 基站（状态 viewer+；注入 operator+；锁定 admin）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>GET</td><td><code>/api/v1/rtk/status</code></td><td>基站坐标/朝向/健康/RTCM 流统计（含 <code>mode</code> 输入通道字段）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/rtk/status</code></td><td>注入基站状态包（<strong>real 通道真实输入</strong>；sim 通道下被拒 409/1302）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/rtk/lock</code></td><td>锁定演出原点</td></tr>
+<tr><td>POST</td><td><code>/api/v1/rtk/sim/start</code></td><td>虚拟基站流启动（v3.5；lat/lon/alt_m/heading_deg/period_ms/auto_lock 可选，缺省沿用当前值）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/rtk/sim/stop</code></td><td>虚拟基站流停止（已锁定的原点保留）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/rtk/sim</code></td><td>虚拟基站流状态</td></tr>
+<tr><td>POST</td><td><code>/api/v1/rtk/source</code></td><td><strong>RTK 输入通道显式切换</strong>（v3.5：<code>sim</code>=模拟数据流 / <code>real</code>=外部真实输入）</td></tr>
+</table>
+<h4>实例 · RTK 输入通道与虚拟基站（v3.5）</h4>
+<p><code>GET /api/v1/rtk/status</code> 响应新增 <code>mode</code> 字段（<code>sim</code> / <code>real</code>），原 <code>source</code>（<code>none / injected / sim</code>）保留兼容：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "b01a02",
+  "data": {
+    "origin": { "lat": 22.5871251, "lon": 113.9432101, "alt_m": 18.2 },
+    "heading_deg": 32.5, "locked": true, "surveyed": true,
+    "age_ms": 800, "fresh": true, "frames": 128, "crc_err": 0,
+    "mode": "sim", "source": "sim"
+  }
+}</code></pre>
+<p>虚拟基站流（模拟数据）：预设经纬度按 <code>period_ms</code> 周期持续注入，支撑仿真测试与现场调试全流程（preflight RTK 检查、map ENU 换算、原点锁定）：</p>
+<pre><code>// POST /api/v1/rtk/sim/start   （或配置 &lt;数据根&gt;/rtk_sim.json enabled=true 开机自启）
+{ "lat": 22.5871251, "lon": 113.9432101, "alt_m": 18.2, "heading_deg": 32.5,
+  "period_ms": 1000, "auto_lock": true }
+
+// POST /api/v1/rtk/source —— 显式切换输入通道
+{ "mode": "sim"  }   // 切模拟数据流（从未配置参数时 400，提示先给 lat/lon）
+{ "mode": "real" }   // 切真实输入（自动停模拟流，接受 POST /rtk/status）</code></pre>
+<p><strong>通道互斥</strong>：<code>mode=sim</code> 期间 <code>POST /rtk/status</code> 真实注入被拒（HTTP 409 / <code>code=1302</code>），防止模拟流周期覆盖真机数据；切回 <code>real</code> 后恢复。串口 RTCM 3.x 直读仍属后续版本。</p>
+<hr>
+<h3>4.3 轨迹文件下发（下发 operator+；查询 viewer+）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/file/upload</code></td><td>下发轨迹文件（异步任务，返回 op_id）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/file/upload/{op_id}</code></td><td>传输与校验进度回执</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/file/verify</code></td><td>机载校验（CRC32 + SHA256 读回比对）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/file/list/{slot}</code></td><td>机载文件清单</td></tr>
+</table>
+<h4>实例 · POST /api/v1/control/file/upload —— 轨迹文件下发</h4>
+<p>请求包（<code>data_b64</code> 为轨迹文件 <code>.bin</code> 的 Base64，示意省略）：</p>
+<pre><code>{
+  "slot": 1,
+  "name": "show_1.bin",
+  "data_b64": "RlRSQjMAAAAA...（Base64 内容，示意）",
+  "sha256": "9f2c3ad1c0e4b6a8d7e5f1c3b2a0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2"
+}</code></pre>
+<table>
+<tr><th>字段</th><th>必填</th><th>说明</th></tr>
+<tr><td><code>slot</code></td><td>✓</td><td>目标机位，支持 <code>all</code>（逐机下发）</td></tr>
+<tr><td><code>name</code></td><td>✓</td><td>文件名（服务端按 slot 规范化为 <code>/data/show_N.bin</code>）</td></tr>
+<tr><td><code>data_b64</code></td><td>✓</td><td>文件内容 Base64</td></tr>
+<tr><td><code>sha256</code></td><td>✓</td><td>文件 SHA256（hex64，小写）——机载将以侧车文件回读比对</td></tr>
+<tr><td><code>builtin</code></td><td>✕</td><td><strong>仿真模式扩展字段（真机不使用）</strong>：<code>true</code> 时忽略 <code>data_b64/sha256</code>，由地面站从当前已载剧本构建轨迹文件并下发（等效页面「下发轨迹文件」），装载态自动登记</td></tr>
+</table>
+<p>响应包（异步任务）：</p>
+<pre><code>{
+  "code": 0, "msg": "upload op accepted", "trace_id": "b22c33",
+  "data": { "op_id": "upl-20261219-0042", "slot": 1, "total_bytes": 96492 }
+}</code></pre>
+<p>进度查询 <code>GET /api/v1/control/file/upload/upl-20261219-0042</code>：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "b22d44",
+  "data": {
+    "op_id": "upl-20261219-0042", "kind": "file.upload",
+    "slots": [1], "stage": "done", "started_ms": 1797590805000,
+    "results": [
+      { "slot": 1, "ok": true, "crc32": "1adc0a42", "sha256_ok": true, "detail": "loaded" }
+    ]
+  }
+}</code></pre>
+<p><code>stage</code> 取值：<code>accepted → done / partial / failed</code>；逐机校验在 <code>results[]</code>（<code>crc32</code> 为 hex 字符串、<code>sha256_ok</code> 布尔、失败原因在 <code>detail</code>），全机 <code>ok=true</code> 视为装载完成；<code>partial</code> 为部分机位失败。</p>
+<hr>
+<h3>4.4 起飞前/后检查（operator+；查询 viewer+）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/preflight</code></td><td>发起起飞前检查（<strong>同步执行</strong>，响应直接返回逐机结果，逐机另推 <code>preflight.result</code> 回调）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/preflight/{op_id}</code></td><td>任务回执（ops 记录，含 results）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/postflight</code></td><td>落地后状态检查</td></tr>
+</table>
+<h4>实例 · POST /api/v1/control/preflight —— 起飞前检查</h4>
+<p>请求包：</p>
+<pre><code>{ "slot": "all" }</code></pre>
+<p>响应包（同步执行，<code>results[]</code> 逐机返回）：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "c33d44",
+  "data": {
+    "op_id": "pre-20261219-0031",
+    "results": [
+      {
+        "slot": 1, "phase": "FAULT", "fault_code": "F103",
+        "checks": [
+          { "name": "time_sync",   "pass": true,  "detail": "offset=12ms jitter=4ms" },
+          { "name": "rtk_status",  "pass": true,  "detail": "age=800ms surveyed=true" },
+          { "name": "rel_position","pass": false, "detail": "距剧本首点 41.6m &gt; 容差 20m" },
+          { "name": "file_ready",  "pass": true,  "detail": "show_1.bin crc32+sha256 ok" }
+        ]
+      }
+    ]
+  }
+}</code></pre>
+<hr>
+<h3>4.5 飞行控制指令（全部落审计日志）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>权限</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/arm</code></td><td>admin*</td><td>解锁（preflight 未 READY 会被 409 拒绝）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/disarm</code></td><td>operator+</td><td>锁定电机</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/mode</code></td><td>operator+</td><td>切飞行模式</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/start_show</code></td><td>admin*</td><td>T0 联动起飞（全体必须 READY）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/rtl</code></td><td>operator+</td><td>一键返航</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/abort</code></td><td>admin*</td><td>急停（默认返航降落）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/raw_cmd</code></td><td>admin*</td><td>MAVLink 白名单指令透传</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/run_mode</code></td><td>admin</td><td>人工/自动模式切换</td></tr>
+</table>
+<h4>实例 · POST /api/v1/control/start_show —— T0 联动起飞</h4>
+<p>请求包（<code>t0_utc_ms</code> 缺省时使用轨迹文件内 T0）：</p>
+<pre><code>{ "slot": "all", "t0_utc_ms": 1797591000000 }</code></pre>
+<p>前置校验（不满足直接 409，逐机原因在 <code>data</code>）：全体 preflight=READY 且新鲜（≤30s）。</p>
+<p>响应包：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "d44e55",
+  "data": {
+    "op_id": "show.start-20261219-0055",
+    "t0_utc_ms": 1797591000000,
+    "state": "arm+WAIT_T0（T0 到点机载齐动）",
+    "slots": [1, 2]
+  }
+}</code></pre>
+<p>T0 到点后飞控自主齐动（不依赖网络）；起飞即通过回调推送 <code>show.started</code>（见 §5）。</p>
+<h4>实例 · 其余控制指令（请求包形态统一）</h4>
+<pre><code>// POST /api/v1/control/mode   —— 仅支持 rtl / land / loiter
+{ "slot": 1, "mode": "loiter" }
+
+// POST /api/v1/control/rtl
+{ "slot": "all" }
+
+// POST /api/v1/control/abort   —— 默认返航降落
+{ "slot": "all", "mode": "rtl" }
+
+// POST /api/v1/control/raw_cmd —— 白名单指令透传（msg_id ∈ 20/21/176/400；params 为数组或 {"p1".."p7"}）
+{ "slot": 1, "msg_id": 176, "params": [1, 0, 0, 0, 0, 0, 0] }
+
+// POST /api/v1/control/run_mode
+{ "run_mode": "auto" }</code></pre>
+<p>统一响应包形态（以 rtl 为例）：</p>
+<pre><code>{
+  "code": 0, "msg": "rtl accepted (2 devices)", "trace_id": "e55f66",
+  "data": { "slots": [ { "slot": 1, "ack": true }, { "slot": 2, "ack": true } ] }
+}</code></pre>
+<hr>
+<h3>4.6 日志与任务（log operator+；ops viewer+）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>GET</td><td><code>/api/v1/control/log</code></td><td>指令审计日志（支持 slot/from_ms/to_ms/action/limit 过滤）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/ops</code></td><td>后台任务列表（上传/检查/下发类 op，<code>{items:[…]}</code>）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/events</code></td><td>近期远程交互环：命令/回送概要/Webhook 统计（viewer+）</td></tr>
+</table>
+<h4>实例 · GET /api/v1/control/log —— 审计日志</h4>
+<p>请求：<code>GET /api/v1/control/log?slot=1&amp;action=arm&amp;limit=50</code></p>
+<p>响应包：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "f66g77",
+  "data": {
+    "total": 1,
+    "records": [
+      {
+        "ts": 1797590998210, "trace_id": "d44e55",
+        "role": "admin", "action": "start_show",
+        "target_slot": "all",
+        "params": { "t0_utc_ms": 1797591000000 },
+        "result": "accepted"
+      }
+    ]
+  }
+}</code></pre>
+<hr>
+<h3>4.7 回调订阅（Webhook，admin）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/callback</code></td><td>注册回调地址（url + 事件集 + 签名密钥）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/callback</code></td><td>查看已注册回调</td></tr>
+<tr><td>DELETE</td><td><code>/api/v1/control/callback/{callback_id}</code></td><td>注销回调</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/callback/deliveries</code></td><td>投递记录（operator+，<code>limit</code> 默认 50 上限 200）</td></tr>
+</table>
+<hr>
+<h3>4.8 版本与构建信息（v3.4 新增，免鉴权）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>GET</td><td><code>/api/v1/version</code></td><td>版本 <code>dbd_ver</code>、build 日期时间、能力 features（8153）</td></tr>
+</table>
+<h4>实例 · GET /api/v1/version —— 版本与 build 时间（v3.4）</h4>
+<p>响应包（8153 控制面；8152 查询面同结构、<code>service</code> 为 <code>airshow-db</code>）：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "9e14aaaa107e",
+  "data": {
+    "api_ver": "v1", "dbd_ver": "3.3.6", "service": "airshow-gcs-control",
+    "build_date": "2026-12-24", "build_time": "17:46:00",
+    "build_datetime": "2026-12-24 17:46:00 +08:00",
+    "features": { "callback": true, "file_upload": true, "flight_cmd": true,
+                  "mat_sha256": true, "preflight": true, "fault_clear": true,
+                  "file_notify": true, "file_distribute": true,
+                  "rtk": "status+inject+lock (serial P2)", "rtk_sim": true,
+                  "show_webhook_v4": true }
+  }
+}</code></pre>
+<p>8770 工作台另提供 <code>GET /api/version</code>（免鉴权），返回 <code>version</code> / <code>build_date</code> / <code>build_time</code> / <code>build_datetime</code> / <code>fmt</code>。地面站页面顶部徽章显示 <code>v3.3.6 · build YYYY-MM-DD HH:MM:SS</code>，由 <code>build.rs</code> 编译期注入。</p>
+<hr>
+<h3>4.9 MAT 完整性上传（v3.4 新增，operator+）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/mat/upload</code></td><td>上传原始 <code>.mat</code> 字节流，头/body 双携带 SHA-256，DB 重算比对</td></tr>
+</table>
+<h4>实例 · POST /api/v1/control/mat/upload —— MAT 完整性上传（v3.4）</h4>
+<p>头与 body 双携带原始 <code>.mat</code> 字节流的 SHA-256 与字节数；<code>file_b64</code> 为该<strong>原始文件字节流</strong>的 Base64（不要重新保存/另存 <code>.mat</code> 后再算哈希）。</p>
+<pre><code>POST /api/v1/control/mat/upload
+Authorization: Bearer tok-operator-01
+X-File-Sha256: 80bcce9e8e80acf87a580ea00480a573c799fbe42dc53e909615bfe60998abe7
+X-File-Bytes: 93585
+Content-Type: application/json</code></pre>
+<pre><code>{
+  "sha256": "80bcce9e8e80acf87a580ea00480a573c799fbe42dc53e909615bfe60998abe7",
+  "bytes": 93585, "script_rev": 3, "show_id": 20261222, "scene_id": 1,
+  "env": "rehearsal", "name": "8架飞机.mat",
+  "file_b64": "&lt;原始 .mat 字节流的 base64&gt;"
+}</code></pre>
+<table>
+<tr><th>字段</th><th>必填</th><th>说明</th></tr>
+<tr><td><code>sha256</code> / <code>X-File-Sha256</code></td><td>✓</td><td>原始 <code>.mat</code> 字节流 SHA-256（hex64 小写），两处必须一致</td></tr>
+<tr><td><code>bytes</code> / <code>X-File-Bytes</code></td><td>✓</td><td>原始字节数，两处及实际解码长度必须一致</td></tr>
+<tr><td><code>file_b64</code></td><td>✓</td><td>原始 <code>.mat</code> 字节流 Base64</td></tr>
+<tr><td><code>script_rev</code></td><td>✕</td><td>剧本修订号，默认 1；<code>mat_sha256</code> 变更时须严格递增（否则 2013）</td></tr>
+<tr><td><code>show_id</code> / <code>scene_id</code> / <code>env</code> / <code>name</code></td><td>✕</td><td>上下文与落盘文件名，默认 <code>20261222 / 1 / sim / show.mat</code></td></tr>
+</table>
+<p>成功响应（<code>integrity.confirmed=true</code> 方可进入编译，并触发 <code>BUILD_VALIDATED</code>）：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "9e14aab12bde",
+  "data": {
+    "show_id": 20261222, "kind": "mat", "path": "mat_inbox/8架飞机.mat",
+    "bytes": 93585,
+    "sha256": "80bcce9e8e80acf87a580ea00480a573c799fbe42dc53e909615bfe60998abe7",
+    "integrity": { "declared": "80bcce9e...e7", "computed": "80bcce9e...e7",
+                   "confirmed": true, "bytes_match": true },
+    "script_rev": 3, "reused": false, "received_at": 1797948484319,
+    "next": "POST /api/v1/control/build/validate（或直接触发 BUILD_VALIDATED 事件）"
+  }
+}</code></pre>
+<p>SHA-256 不匹配示例（HTTP 422 / <code>code=2011</code>，整单拒绝、不落盘、不发事件）：</p>
+<pre><code>{
+  "code": 2011, "msg": "sha256 mismatch: file corrupted or replaced", "trace_id": "9e14aaf433bb",
+  "data": { "declared": "0000...0000", "computed": "530e4172...288f8",
+            "declared_bytes": 33, "received_bytes": 33, "accepted": false,
+            "hint": "recompute sha256 on the exact file bytes being uploaded; do not re-save the .mat" }
+}</code></pre>
+<blockquote>三个校验值务必区分：<code>mat_sha256</code> = 原始 <code>.mat</code> 字节流（本接口）、<code>source_sha256</code> = 转换后 CSV、<code>file.upload</code> 的 <code>sha256</code> = 下发轨迹 <code>.bin</code> / 机载校验另含 <code>.show</code> CRC32。</blockquote>
+<hr>
+<h3>4.10 纪要 Webhook 事件通道（showhook，独立于 §4.7 callback；v3.4 起四事件，v3.5 起六事件）</h3>
+<table>
+<tr><th>方法</th><th>路径</th><th>权限</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/showhook</code></td><td>admin</td><td>注册事件回调（url + events + secret）</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/showhook</code></td><td>admin</td><td>已注册回调列表 + 摘要</td></tr>
+<tr><td>DELETE</td><td><code>/api/v1/control/showhook/{id}</code></td><td>admin</td><td>注销回调</td></tr>
+<tr><td>GET</td><td><code>/api/v1/control/showhook/deliveries</code></td><td>operator+</td><td>投递记录（<code>limit</code> 默认 50，上限 200）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/showhook/emit</code></td><td>operator+</td><td>演练：手动触发事件</td></tr>
+</table>
+<h4>实例 · POST /api/v1/control/showhook —— 纪要事件回调与统一信封（v3.5）</h4>
+<p>注册请求（admin）：</p>
+<pre><code>{
+  "url": "http://192.168.8.50:9000/show/hook",
+  "secret": "hmac-shared-secret-2026",
+  "events": ["BUILD_VALIDATED", "SITE_STATUS_CHECK", "TRAJECTORY_DISTRIBUTED", "SHOW_ENDED",
+             "ABORTED", "FAULT_CLEARED"]
+}</code></pre>
+<p><code>events</code> 留空表示订阅全部六事件。响应 <code>data</code> 含 <code>callback_id</code>（如 <code>show-cb-02</code>）、<code>known_events</code>、<code>signature</code>、<code>idempotency</code>、<code>backoff_ms: [1000,5000,25000,125000]</code>。</p>
+<p>地面站主动 POST 的<strong>统一信封</strong>（投递头 <code>X-Webhook-Id: &lt;event_id&gt;</code>、<code>X-Webhook-Signature: sha256=&lt;HMAC-SHA256(secret, raw_body)&gt;</code>）：</p>
+<pre><code>{
+  "event_id": "evt-20261222-000003", "event_type": "BUILD_VALIDATED",
+  "schema_version": "1.0", "ts": 1797948484344,
+  "show_id": 20261222, "scene_id": 1, "env": "sim", "script_rev": 1,
+  "mat_sha256": "80bcce9e8e80acf87a580ea00480a573c799fbe42dc53e909615bfe60998abe7",
+  "trace_id": "9e14aab12bde", "sequence": 3,
+  "data": { "passed": true, "integrity_confirmed": true, "error_code": null }
+}</code></pre>
+<table>
+<tr><th>字段</th><th>说明</th></tr>
+<tr><td><code>event_id</code></td><td><code>evt-&lt;show_id&gt;-&lt;6位序号&gt;</code>，配合 <code>X-Webhook-Id</code> 供接收端幂等去重</td></tr>
+<tr><td><code>event_type</code></td><td>六事件之一：<code>BUILD_VALIDATED</code> / <code>SITE_STATUS_CHECK</code> / <code>TRAJECTORY_DISTRIBUTED</code> / <code>SHOW_ENDED</code> / <code>ABORTED</code> / <code>FAULT_CLEARED</code></td></tr>
+<tr><td><code>schema_version</code></td><td>信封版本，当前 <code>1.0</code></td></tr>
+<tr><td><code>ts</code> / <code>sequence</code></td><td>UTC epoch ms / 单调递增序号</td></tr>
+<tr><td><code>show_id</code> / <code>scene_id</code> / <code>env</code> / <code>script_rev</code> / <code>mat_sha256</code></td><td>演出上下文（最近一次 MAT 上传或 emit 的 <code>context</code>）</td></tr>
+<tr><td><code>trace_id</code></td><td>关联的触发请求 trace_id（系统自主事件可能为空）</td></tr>
+<tr><td><code>data</code></td><td>事件载荷，各事件字段见 §5.5</td></tr>
+</table>
+<hr>
+<h3>4.11 FTP 通知与完整构建校验（v3.5 新增，operator+）</h3>
+<p>控制侧不上传大文件，改为 <strong>FTP 落盘 + 通知校验</strong>：外部系统把三件套（<code>scene.json</code> / <code>manifest.json</code> / <code>show.mat</code>）经 FTP 放入地面站 FTP 根目录后，调用本接口做完整构建校验，通过后即可一键下发。</p>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>POST</td><td><code>/api/v1/control/file/notify</code></td><td>FTP 落盘通知 + 完整构建校验（同步完成，响应即结果 + <code>BUILD_VALIDATED</code> 事件）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/file/distribute</code></td><td>将已构建舞步一键下发到全体在线机位（返回 op_id）</td></tr>
+<tr><td>POST</td><td><code>/api/v1/control/fault/clear</code></td><td>手动解除单机故障（触发 <code>FAULT_CLEARED</code> 事件）</td></tr>
+</table>
+<h4>实例 · POST /api/v1/control/file/notify —— FTP 通知与构建校验</h4>
+<p><strong>FTP 根目录映射约定</strong>：地面站执行目录下的 <code>ftp_root/</code> 即 FTP 服务端根目录；<code>files[].path</code> 为 FTP 侧绝对路径，直接映射 <code>ftp_root + path</code>（不同部署换 FTP root 映射，接口不变）。文件缺失/不可读或 <code>path</code> 含 <code>..</code> → HTTP 422 / <code>code=2024</code>。</p>
+<p>请求包：</p>
+<pre><code>{
+  "show_id": 20261224,
+  "scene_id": 1,
+  "env": "sim",
+  "script_rev": 1,
+  "ftp_dir": "/shows/20261224",
+  "files": [
+    { "name": "scene.json",    "path": "/shows/20261224/scene.json",    "sha256": "&lt;64位hex&gt;" },
+    { "name": "manifest.json", "path": "/shows/20261224/manifest.json", "sha256": "&lt;64位hex&gt;" },
+    { "name": "show.mat",      "path": "/shows/20261224/show.mat",      "sha256": "&lt;64位hex&gt;" }
+  ]
+}</code></pre>
+<table>
+<tr><th>字段</th><th>必填</th><th>说明</th></tr>
+<tr><td><code>show_id</code></td><td>✓</td><td>场次号（正整数）</td></tr>
+<tr><td><code>env</code></td><td>✓</td><td><code>sim</code> / <code>rehearsal</code> / <code>field</code></td></tr>
+<tr><td><code>scene_id</code> / <code>script_rev</code></td><td>✕</td><td>默认 1；同场次 <code>script_rev</code> 须递增（回退 → 409/2013）</td></tr>
+<tr><td><code>ftp_dir</code></td><td>✓</td><td>FTP 侧目录（元数据记录；文件定位以 <code>files[].path</code> 为准）</td></tr>
+<tr><td><code>files[]</code></td><td>✓</td><td><strong>恰好 3 个</strong>，name ∈ <code>scene.json</code> / <code>manifest.json</code> / <code>show.mat</code>，各带 <code>path</code> + <code>sha256</code>（hex64）</td></tr>
+<tr><td>头 <code>Idempotency-Key</code></td><td>✕</td><td>幂等键；缺省取 <code>show_id-script_rev</code>，重复通知返回 <code>status:"duplicate"</code> + 原 <code>op_id</code>，不重跑校验</td></tr>
+</table>
+<p>响应包（校验同步完成）：</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "c77d88",
+  "data": {
+    "op_id": "file.notify-20261224-0012",
+    "status": "accepted",
+    "received_at": 1798189200000,
+    "ftp_dir": "/shows/20261224",
+    "validation": { "passed": true, "errors": 0, "warnings": 1 }
+  }
+}</code></pre>
+<p>校验管线（通过后落盘构建产物并触发 <code>BUILD_VALIDATED</code>）：</p>
+<ol><li><strong>完整性</strong>：三文件按声明 <code>sha256</code> 重算比对（不符 → <code>E001</code>，不落盘不构建）；</li><li><strong>格式</strong>：<code>show.mat</code> 解析（失败 → <code>E010</code>）+ <code>manifest.json</code> 无人机数与 MAT 一致性；</li><li><strong>逐航点围栏预检</strong>：水平 ≤300m、0 ≤ z ≤150m，超限 → <code>E030</code>（逐航点列出，&gt;50 条折叠汇总），并给出<strong>修正建议坐标</strong> <code>waypoints[]</code>；</li><li><strong>最小间距告警</strong>：抽样帧相邻机间距 &lt;2m → <code>W040</code>（仅告警不阻断）。</li></ol>
+<p><code>BUILD_VALIDATED</code> <code>data</code> 全量契约（v3.5 起）：</p>
+<pre><code>{
+  "passed": true,
+  "integrity_confirmed": true,
+  "source": { "mat_sha256": "80bcce9e…abe7", "bytes": 93585, "script_rev": 1, "num_drones": 2 },
+  "error_code": null,
+  "errors":   [ { "code": "E030", "message": "机 1 航点 37 超围栏（水平 312.4m，高度 0.0m）", "waypoint_index": 37 } ],
+  "warnings": [ { "code": "W040", "message": "机 1 与机 2 第 88 帧间距 1.6m &lt; 2m", "waypoint_index": 88 } ],
+  "waypoints": [ { "index": 37, "x_mm": 299500, "y_mm": -1200, "z_mm": 8000, "reason": "超出围栏，建议收缩至边界内" } ]
+}</code></pre>
+<h4>实例 · POST /api/v1/control/file/distribute —— 已构建舞步下发</h4>
+<p>请求包：<code>{ "show_id": 20261224 }</code>（缺省取最近一次构建产物）。</p>
+<pre><code>{
+  "code": 0, "msg": "ok", "trace_id": "c88e99",
+  "data": { "op_id": "upl-20261224-0007", "slots": [1, 2], "builtin": true, "show_id": 20261224 }
+}</code></pre>
+<p>走 <code>prepare + builtin</code> 全自动管线（构建产物 → 逐机轨迹文件 → MAVFTP 下发 → CRC/SHA256 校验 → 机载 <code>show load</code>），终态经 <code>GET /api/v1/control/ops</code> 与 <code>TRAJECTORY_DISTRIBUTED</code> 事件获取；无构建产物 → 409/1301。</p>
+<h4>实例 · POST /api/v1/control/fault/clear —— 手动故障解除</h4>
+<p>请求包：<code>{ "slot": 1 }</code>。响应包：<code>{ "slot": 1, "cleared": true, "phase": "IDLE" }</code>；受理即推 <code>FAULT_CLEARED</code> 事件（<code>data.by = "manual"</code>）。</p>
+<hr>
+<h2>5. 回调（Webhook）—— <strong>已确认实现</strong></h2>
+<blockquote>✅ <strong>状态（2026-12-19 复审决议）</strong>：回调机制按本节契约<strong>正式实现</strong>（当前基线 v3.3.6）。注册/列表/注销（admin）、事件推送（<code>X-Show-Signature</code> = <code>sha256=</code> + HMAC-SHA256(secret, body)）、超时 3s、失败按 <strong>1s / 5s / 30s</strong> 重试 3 次。投递记录（每次尝试回码与终态）可经 <code>GET /api/v1/control/callback/deliveries</code> 查询，测试台"远程控制"分栏实时展示。仍建议将 <code>trace_id</code> 保存用于关联；轮询端点并行保留。仅支持 <code>http://</code> 目标（内网/本机推送；<code>https</code> 出站为后续版本计划）。</blockquote>
+<p>对异步任务与飞行事件，外部系统可注册回调地址，由地面站主动推送，替代轮询。</p>
+<h3>5.1 注册回调</h3>
+<p><code>POST /api/v1/control/callback</code> 请求包：</p>
+<pre><code>{
+  "url": "http://192.168.8.50:9000/show/callback",
+  "events": ["file.upload_done", "preflight.result", "fault.raised",
+             "show.started", "show.progress", "postflight.result", "device.status"],
+  "secret": "hmac-shared-secret-2026"
+}</code></pre>
+<p>响应包：</p>
+<pre><code>{
+  "code": 0, "msg": "callback registered", "trace_id": "cb7788",
+  "data": { "callback_id": "cb-01", "url": "http://192.168.8.50:9000/show/callback" }
+}</code></pre>
+<h3>5.2 回调请求包</h3>
+<p>地面站向注册地址发起 <code>POST</code>，<code>Content-Type: application/json</code>，请求头：</p>
+<table>
+<tr><th>Header</th><th>说明</th></tr>
+<tr><td><code>X-Show-Event</code></td><td>事件类型</td></tr>
+<tr><td><code>X-Show-Trace-Id</code></td><td>关联的触发请求 trace_id（系统自主事件可能为空）</td></tr>
+<tr><td><code>X-Show-Signature</code></td><td><code>sha256=</code> + <code>HMAC-SHA256(secret, 原始请求体)</code>，用于防伪造</td></tr>
+</table>
+<p><strong>实例 1 —— 文件下发完成：</strong></p>
+<pre><code>{
+  "event": "file.upload_done",
+  "ts": 1797590806420,
+  "trace_id": "b22c33",
+  "data": {
+    "op_id": "upl-20261219-0042", "slot": 1,
+    "ok": true,
+    "checks": { "crc32": "pass", "sha256": "pass", "loaded_ack": true }
+  }
+}</code></pre>
+<p><strong>实例 2 —— preflight 结果（含故障）：</strong></p>
+<pre><code>{
+  "event": "preflight.result",
+  "ts": 1797590901200,
+  "trace_id": "c33d44",
+  "data": {
+    "op_id": "pre-20261219-0031", "slot": 1,
+    "phase": "FAULT", "fault_code": "F103",
+    "failed_check": "rel_position",
+    "detail": "距剧本首点 41.6m &gt; 容差 20m"
+  }
+}</code></pre>
+<p><strong>实例 3 —— 起飞联动开始：</strong></p>
+<pre><code>{
+  "event": "show.started",
+  "ts": 1797591000005,
+  "trace_id": "d44e55",
+  "data": {
+    "t0_utc_ms": 1797591000000,
+    "slots": [1, 2],
+    "elapsed_from_arm_ms": 1802
+  }
+}</code></pre>
+<p><strong>实例 4 —— 设备掉线：</strong></p>
+<pre><code>{
+  "event": "device.status",
+  "ts": 1797591500210,
+  "trace_id": null,
+  "data": { "slot": 2, "online": false, "last_seen_ms": 1797591477100 }
+}</code></pre>
+<h3>5.3 事件类型一览</h3>
+<table>
+<tr><th>事件</th><th>触发时机</th><th>data 要点</th></tr>
+<tr><td><code>file.upload_progress</code></td><td>传输过程中（节流约 2Hz）</td><td>op_id / slot / pct / stage</td></tr>
+<tr><td><code>file.upload_done</code></td><td>上传任务终态</td><td>op_id / slot / ok / checks</td></tr>
+<tr><td><code>preflight.result</code></td><td>preflight/postflight 状态机到达终态</td><td>op_id / slot / phase / fault_code</td></tr>
+<tr><td><code>fault.raised</code></td><td>任一机位进入 FAULT</td><td>slot / fault_code / detail</td></tr>
+<tr><td><code>show.started</code></td><td>T0 到点全体齐动</td><td>t0_utc_ms / slots</td></tr>
+<tr><td><code>show.progress</code></td><td>剧本进度（约 1Hz）</td><td>slots / progress_pct</td></tr>
+<tr><td><code>show.landed</code></td><td>剧本结束落地检测通过</td><td>slot / landed_ms</td></tr>
+<tr><td><code>postflight.result</code></td><td>落地后检查终态</td><td>slot / phase(STANDBY/FAULT)</td></tr>
+<tr><td><code>device.status</code></td><td>在线状态变化</td><td>slot / online / last_seen_ms</td></tr>
+<tr><td><code>rtk.origin_locked</code></td><td>演出原点锁定</td><td>origin_llh / heading_deg</td></tr>
+<tr><td><code>mode.changed</code></td><td>人工/自动模式切换</td><td>run_mode / by_role</td></tr>
+</table>
+<h3>5.4 投递与重试策略</h3>
+<ul><li>回调 HTTP 超时 3s；非 2xx 或超时视为失败，按 <strong>1s / 5s / 30s</strong> 重试 3 次后放弃（放弃事件保留在 <code>/api/v1/control/ops</code> 可查）。</li><li>接收方校验 <code>X-Show-Signature</code>（对原始 body 做 HMAC-SHA256 与密钥比对）后再处理。</li><li>幂等：同一 <code>trace_id + event</code> 可能因重试重复投递，接收方按 trace_id 去重。</li><li>网络环境要求：地面站可主动访问注册的 <code>url</code>（反向为回调出站方向）。</li></ul>
+<hr>
+<h3>5.5 与纪要 Webhook 四事件（showhook）的并存关系</h3>
+<p>v3.4 在既有 <code>xxx.yyy</code> 回调（本节，<code>X-Show-Signature</code>，重投 1s/5s/30s）之外，新增独立的纪要事件投递通道（§4.10；v3.5 起六事件）：二者注册表与队列互不覆盖，可同时启用。</p>
+<table>
+<tr><th>event_type</th><th>触发点</th><th>data 要点</th></tr>
+<tr><td><code>BUILD_VALIDATED</code></td><td>MAT 完整性确认通过（构建校验完成）</td><td>passed / integrity_confirmed / source(mat_sha256,bytes,script_rev,num_drones) / error_code</td></tr>
+<tr><td><code>SITE_STATUS_CHECK</code></td><td>起飞前检查完成（授时/T0 + 定装 + 飞机状态）</td><td>passed / time_sync / rigging / drones</td></tr>
+<tr><td><code>TRAJECTORY_DISTRIBUTED</code></td><td>轨迹文件下发进入终态</td><td>passed / op_id / slot / checks（仅 OK 可进入起飞）</td></tr>
+<tr><td><code>SHOW_ENDED</code></td><td>全机落地进入待命</td><td>passed / slots / standby</td></tr>
+<tr><td><code>ABORTED</code></td><td><code>abort</code> 指令受理（急停/返航落地；v3.5 新增）</td><td>op_id / slots / mode(rtl/land) / mav_cmd</td></tr>
+<tr><td><code>FAULT_CLEARED</code></td><td>故障解除：手动 <code>POST fault/clear</code> 或自动恢复（v3.5 新增）</td><td>slot / by(manual)</td></tr>
+</table>
+<ul><li>签名：<code>X-Webhook-Signature: sha256=&lt;HMAC-SHA256(secret, raw_body)&gt;</code>；幂等：<code>X-Webhook-Id: &lt;event_id&gt;</code>，接收端按 <code>event_id</code> 去重。</li><li>投递策略：HTTP 超时 5s，失败按 <strong>1s / 5s / 25s / 125s</strong> 退避重投，最多 4 次。</li><li>业务挂点：MAT 上传成功→<code>BUILD_VALIDATED</code>；<code>preflight</code> 终态→<code>SITE_STATUS_CHECK</code>；<code>file.upload</code> 终态→<code>TRAJECTORY_DISTRIBUTED</code>；<code>postflight</code> 终态→<code>SHOW_ENDED</code>；<code>abort</code> 受理→<code>ABORTED</code>；故障解除→<code>FAULT_CLEARED</code>。</li><li>完整请求/响应样例与字段字典见《20261222_纪要与对接增补规格_MAT校验与Webhook》与《20261222_演练沟通纪要_流程指引》。</li></ul>
+<h2>6. 故障码表</h2>
+<p>preflight / postflight 事件与 <code>phase=FAULT</code> 时携带：</p>
+<table>
+<tr><th>码</th><th>含义</th></tr>
+<tr><td>F101</td><td>授时同步失败（无回送 / 偏移或抖动超阈）</td></tr>
+<tr><td>F102</td><td>RTK 基站状态无效（超龄 / 未固定解 / RTCM 流中断）</td></tr>
+<tr><td>F103</td><td>相对位置超限（距剧本首点 &gt; 容差 / 出围栏）</td></tr>
+<tr><td>F104</td><td>GPS 状态不足（fix &lt; 3D / 星数不足 / 精度差）</td></tr>
+<tr><td>F105</td><td>轨迹文件缺失或校验不过</td></tr>
+<tr><td>F106</td><td>链路超时（心跳 / 指令 ACK）</td></tr>
+<tr><td>F107</td><td>电量低于阈值</td></tr>
+<tr><td>F108</td><td>剧本越围栏预检失败</td></tr>
+<tr><td>F109</td><td>RTCM 流质量异常（CRC 错率超限 / 转发队列拥塞）</td></tr>
+<tr><td>F201</td><td>落地检测未通过（postflight：着陆状态异常）</td></tr>
+<tr><td>F202</td><td>电量低于阈值（postflight）</td></tr>
+<tr><td>F203</td><td>设备离线（postflight）</td></tr>
+</table>
+<hr>
+<h2>7. 典型对接时序（一次演出全流程）</h2>
+<pre><code>0. GET  /api/v1/version                    核对版本 3.3.6 与 build 时间
+0. POST /api/v1/control/mat/upload          原始 .mat + X-File-Sha256 / sha256
+   └─(showhook) BUILD_VALIDATED           integrity.confirmed=true
+0a. POST /api/v1/control/file/notify        FTP 三件套落盘通知（scene/manifest/show.mat）
+   └─(showhook) BUILD_VALIDATED           errors/warnings/waypoints 全量校验契约
+0b. POST /api/v1/control/file/distribute    已构建舞步一键下发（builtin 全自动管线）
+   └─(showhook) TRAJECTORY_DISTRIBUTED    下发终态
+1. POST /api/v1/control/run_mode          {run_mode:"manual"}          确认模式
+2. POST /api/v1/control/file/upload       逐机下发 show_N.bin + sha256
+   ├─(回调) file.upload_done              checks 全 pass
+   └─(showhook) TRAJECTORY_DISTRIBUTED    下发终态
+3. POST /api/v1/control/preflight         {slot:"all"}
+   ├─(回调) preflight.result              全体 phase=READY
+   └─(showhook) SITE_STATUS_CHECK         授时/T0 + 定装 + 飞机状态
+4. POST /api/v1/control/start_show        {slot:"all", t0_utc_ms}
+   └─(回调) show.started                  T0 齐动
+5. (飞行中) GET /api/v1/map 1Hz 轮询；或订阅 MQTT 航测流（另见 MQTT 对接指南）
+   └─(回调) show.progress
+6. (结束) ─(回调) show.landed → postflight.result → phase=STANDBY
+   └─(showhook) SHOW_ENDED                全机落地待命闭环
+7. GET /api/v1/control/log                全程审计可回溯</code></pre>
+<p>curl 速查：</p>
+<pre><code>BASE=http://&lt;地面站IP&gt;:8153
+TOKEN=&lt;operator或admin的token&gt;
+
+# 设备表
+curl -s -H "Authorization: Bearer $TOKEN" $BASE/api/v1/devices
+
+# 下发文件（data_b64 用 base64 工具生成）
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slot":1,"name":"show_1.bin","data_b64":"...","sha256":"&lt;hex64&gt;"}' \
+  $BASE/api/v1/control/file/upload
+
+# 发起 preflight
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slot":"all"}' $BASE/api/v1/control/preflight</code></pre>
+<hr>
+<h2>8. 接入注意事项</h2>
+<ol><li><strong>安全红线</strong>：起飞必须显式调用 <code>start_show</code>；<code>arm</code> 在 preflight 非 READY 时被服务端拒绝（HTTP 409），客户端不应依赖重试绕过。</li><li><strong>人工/自动模式</strong>：<code>manual</code>（默认）下所有控制动作显式调用；<code>auto</code> 下地面站自动推进「上传完成→校验→preflight→arm」，但 <strong>T0 起飞仍必须显式 start_show</strong>。</li><li><strong>幂等与追踪</strong>：所有写操作保存响应中 <code>trace_id</code>；回调按 <code>trace_id + event</code> 去重。</li><li><strong><code>slot</code> 语义</strong>：<code>all</code> 作用于设备表内全部在线机位；单机操作的 <code>slot</code> 以设备表返回为准。</li><li><strong>字段兼容</strong>：响应对象<strong>只增不改</strong>——新增字段不改变既有字段含义；解析方应忽略未知字段以保持向前兼容。</li><li><strong>时间口径</strong>：全部时间字段为 UTC epoch ms；<code>t0_utc_ms</code> 与机载轨迹文件 T0 一致（联动机制保证齐动，容差由机载时钟同步精度决定，地面站侧已校验偏移 ≤50ms）。</li><li><strong>限流</strong>：10 req/s/token；状态轮询建议 1Hz，事件优先走回调而非高频轮询。</li><li><strong>MAT 完整性</strong>：上传 <code>.mat</code> 前对<strong>原始字节流</strong>算 SHA-256，头 <code>X-File-Sha256</code> 与 body <code>sha256</code> 双携带并保持一致；切勿另存后重算，否则触发 2011 整单拒绝。三个校验值（原始 <code>.mat</code> / 转换后 CSV / <code>.show</code> CRC32）不可混用。</li><li><strong>版本核对</strong>：对接前先 <code>GET /api/v1/version</code> 确认 <code>dbd_ver=3.3.6</code> 与 <code>build_datetime</code>；页面徽章同步显示版本与 build 时间，页内「? 帮助」「接口文档」可查阅离线文档。</li><li><strong>双回调通道</strong>：v3.3.2 <code>xxx.yyy</code> 回调与纪要事件（showhook，v3.5 起六事件）并存，按各自的签名头与幂等键分别校验。</li><li><strong>RTK 输入通道</strong>：<code>sim</code>（虚拟基站流）与 <code>real</code>（外部真实输入）互斥，经 <code>POST /api/v1/rtk/source</code> 切换；sim 期间真实注入被拒（409/1302）。</li><li><strong>FTP 根目录映射</strong>：<code>file/notify</code> 的 <code>files[].path</code> 直接映射地面站执行目录 <code>ftp_root/</code>；换部署换 FTP root 映射，接口不变。</li></ol>
+</div>
+</body>
+</html>
