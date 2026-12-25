@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>远程操控 API 测试台 · airshow 3.3.4</title>
+<title>远程操控 API 测试台 · airshow 3.3.6</title>
 <style>
 :root { --ink:#1a1f2e; --muted:#5b6472; --line:#e3e6ec; --accent:#0f5aa8; --ok:#1a7f37; --err:#b23b1e; --bg:#f7f8fa; --panel-h:#f0f3f7; }
 * { box-sizing:border-box; }
@@ -102,7 +102,7 @@ pre#resp { background:#0f1720; color:#dbe4ee; padding:12px 14px; border-radius:8
 </head>
 <body>
 <div class="top">
-  <h1>远程操控 API 测试台</h1> <span class="note">airshow 3.3.4 · 控制面 8153</span>
+  <h1>远程操控 API 测试台</h1> <span class="note">airshow 3.3.6 · 控制面 8153</span>
   <div class="sub">端点契约见《v3.4-远程操控API-对外对接》；全部请求落审计日志（GET 状态类除外）。左侧=配置，右侧=状态/日志/速度；点击各栏标题可折叠。</div>
 </div>
 
@@ -231,6 +231,11 @@ const EP = [
     ["GET","/api/v1/control/file/list/1","文件记录","viewer","-"],
     ["GET","/api/v1/control/ops","后台任务列表","viewer","-"],
   ]],
+  ["构建与下发（v3.4/v3.5）", [
+    ["POST","/api/v1/control/mat/upload","MAT 直传+完整性校验（operator；错误码 2010-2013）","operator",'{\n  "show_id": 20261222,\n  "script_rev": 1,\n  "env": "sim",\n  "file_b64": "<原始 .mat 字节流 base64>",\n  "sha256": "<64位hex>",\n  "bytes": 93585\n}'],
+    ["POST","/api/v1/control/file/notify","FTP 落盘通知+完整构建校验（operator；Idempotency-Key 幂等，逐航点围栏 E030/间距 W040）","operator",'{\n  "show_id": 20261224,\n  "env": "sim",\n  "script_rev": 1,\n  "ftp_dir": "/shows/20261224",\n  "files": [\n    {"name":"scene.json","path":"/shows/20261224/scene.json","sha256":"<64位hex>"},\n    {"name":"manifest.json","path":"/shows/20261224/manifest.json","sha256":"<64位hex>"},\n    {"name":"show.mat","path":"/shows/20261224/show.mat","sha256":"<64位hex>"}\n  ]\n}'],
+    ["POST","/api/v1/control/file/distribute","已构建舞步一键下发（operator；返回 op_id）","operator",'{\n  "show_id": 20261224\n}'],
+  ]],
   ["起飞前/后检查", [
     ["POST","/api/v1/control/preflight","发起检查（operator）","operator",'{\n  "slot": "all"\n}'],
     ["POST","/api/v1/control/postflight","落地后检查（operator）","operator",'{\n  "slot": "all"\n}'],
@@ -242,6 +247,7 @@ const EP = [
     ["POST","/api/v1/control/start_show","T0 联动起飞（admin；须全体 READY）","admin",'{\n  "slot": "all"\n}'],
     ["POST","/api/v1/control/rtl","一键返航（operator）","operator",'{\n  "slot": "all"\n}'],
     ["POST","/api/v1/control/abort","急停（admin）","admin",'{\n  "slot": "all"\n}'],
+    ["POST","/api/v1/control/fault/clear","手动故障解除（operator；触发 FAULT_CLEARED）","operator",'{\n  "slot": 1\n}'],
     ["POST","/api/v1/control/raw_cmd","白名单透传（admin）","admin",'{\n  "slot": 1,\n  "msg_id": 176,\n  "params": {"p1": 4}\n}'],
     ["POST","/api/v1/control/run_mode","人工/自动（admin）","admin",'{\n  "run_mode": "manual"\n}'],
   ]],
@@ -250,6 +256,13 @@ const EP = [
     ["GET","/api/v1/control/callback","已注册回调列表（admin）","admin","-"],
     ["DELETE","/api/v1/control/callback/cb-01","注销回调（admin）","admin","-"],
     ["GET","/api/v1/control/callback/deliveries","投递记录+重试状态（operator）","operator","-"],
+  ]],
+  ["纪要回调 showhook（v3.4/v3.5 · 六事件）", [
+    ["POST","/api/v1/control/showhook","注册纪要回调（admin；events 空=订阅全部六事件）","admin",'{\n  "url": "http://192.168.8.50:9000/show/hook",\n  "secret": "hook-secret",\n  "events": []\n}'],
+    ["GET","/api/v1/control/showhook","纪要回调列表（admin）","admin","-"],
+    ["DELETE","/api/v1/control/showhook/sh-01","注销纪要回调（admin）","admin","-"],
+    ["GET","/api/v1/control/showhook/deliveries","纪要投递记录（operator；?limit≤200）","operator","-"],
+    ["POST","/api/v1/control/showhook/emit","手动触发事件（operator；演练调试）","operator",'{\n  "event_type": "SITE_STATUS_CHECK",\n  "data": {"note": "演练触发"}\n}'],
   ]],
   ["日志", [
     ["GET","/api/v1/control/log?limit=20","审计日志（operator）","operator","-"],
